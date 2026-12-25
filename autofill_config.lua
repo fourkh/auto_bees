@@ -423,9 +423,15 @@ end
 local handle, open_err = io.open(CONFIG_PATH, "w")
 if not handle then error("Cannot write " .. CONFIG_PATH .. ": " .. tostring(open_err)) end
 local write_ok, write_err = handle:write(rendered)
-local close_ok, close_err = handle:close()
-if not write_ok or not close_ok then
-    error("Config write failed: " .. tostring(write_err or close_err))
+if write_ok then write_ok, write_err = handle:flush() end
+-- В OpenOS file:close() при успехе возвращает nil, а не true.
+local close_called, close_result, close_err = pcall(function() return handle:close() end)
+local close_failed = not close_called
+    or close_result == false
+    or (close_result == nil and close_err ~= nil)
+if not write_ok or close_failed then
+    local detail = write_err or close_err or (not close_called and close_result) or close_result
+    error("Config write failed: " .. tostring(detail or "write failed"))
 end
 print("Detected topology:")
 print("  transposer = " .. tostring(transposerAddr))

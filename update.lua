@@ -398,17 +398,26 @@ local function main(argv)
     end
 
     local temp = item.local_path .. ".new"
-    local handle, open_err = io.open(temp, "wb")
+    local handle, open_err = io.open(temp, "w")
     if not handle then
       cleanup_staged()
       return nil, "cannot write " .. temp .. ": " .. tostring(open_err)
     end
     local write_ok, write_err = handle:write(content)
-    local close_ok, close_err = handle:close()
-    if not write_ok or close_ok == nil or close_ok == false then
+    local flush_ok, flush_err = true, nil
+    if write_ok then flush_ok, flush_err = handle:flush() end
+    -- В OpenOS file:close() при успехе возвращает nil (а не true, как в
+    -- стандартном Lua). Ошибкой считается только false или nil с текстом ошибки.
+    local close_called, close_result, close_err = pcall(function() return handle:close() end)
+    local close_failed = not close_called
+      or close_result == false
+      or (close_result == nil and close_err ~= nil)
+    if not write_ok or not flush_ok or close_failed then
       pcall(fs.remove, temp)
       cleanup_staged()
-      return nil, "cannot write " .. temp .. ": " .. tostring(write_err or close_err)
+      local detail = write_err or flush_err or close_err
+        or (not close_called and close_result) or close_result or "write failed"
+      return nil, "cannot write " .. temp .. ": " .. tostring(detail)
     end
 
     item.temp = temp
