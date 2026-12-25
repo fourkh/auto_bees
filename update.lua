@@ -86,6 +86,22 @@ local function read_token(opts)
   return text
 end
 
+local function is_callable(value)
+  if type(value) == "function" then return true end
+  local kind = type(value)
+  if kind ~= "table" and kind ~= "userdata" then return false end
+  local ok, metatable = pcall(getmetatable, value)
+  return ok and type(metatable) == "table" and type(metatable.__call) == "function"
+end
+
+local function request_member(request, name)
+  local ok, member = pcall(function() return request[name] end)
+  if not ok or not is_callable(member) then
+    return nil, "request method '" .. name .. "' is unavailable"
+  end
+  return member
+end
+
 -- GET через internet card. Возвращает тело ответа, ошибку и HTTP-код.
 local function http_get(url, headers)
   local requested, request, request_err = pcall(internet.request, url, nil, headers)
@@ -93,7 +109,8 @@ local function http_get(url, headers)
   if not request then return nil, "request failed: " .. tostring(request_err), nil end
 
   local function close()
-    if request and request.close then pcall(request.close, request) end
+    local close_member = request_member(request, "close")
+    if close_member then pcall(function() close_member() end) end
   end
 
   local function fail(message, code)
@@ -101,10 +118,11 @@ local function http_get(url, headers)
     return nil, message, code
   end
 
-  if type(request.finishConnect) == "function" then
+  local finish_connect = request_member(request, "finishConnect")
+  if finish_connect then
     local started = computer.uptime()
     while true do
-      local ok, connected, connect_err = pcall(request.finishConnect, request)
+      local ok, connected, connect_err = pcall(function() return finish_connect() end)
       if not ok then return fail("connect error: " .. tostring(connected)) end
       if connected == true then break end
       if connect_err then return fail("connect failed: " .. tostring(connect_err)) end
@@ -113,7 +131,9 @@ local function http_get(url, headers)
     end
   end
 
-  local ok_response, code, message = pcall(request.response, request)
+  local response = request_member(request, "response")
+  if not response then return fail("request has no response method") end
+  local ok_response, code, message = pcall(function() return response() end)
   if not ok_response then return fail("response error: " .. tostring(code)) end
   if type(code) ~= "number" then
     return fail("invalid HTTP response: " .. tostring(code) .. " " .. tostring(message))
@@ -122,10 +142,12 @@ local function http_get(url, headers)
     return fail(string.format("HTTP %d %s", code, tostring(message or "")), code)
   end
 
+  local read = request_member(request, "read")
+  if not read then return fail("request has no read method") end
   local chunks, total = {}, 0
   local idle_since = computer.uptime()
   while true do
-    local ok_read, chunk, read_err = pcall(request.read, request, 8192)
+    local ok_read, chunk, read_err = pcall(function() return read(8192) end)
     if not ok_read then return fail("read error: " .. tostring(chunk)) end
     if chunk == nil then
       if read_err then return fail("read failed: " .. tostring(read_err)) end
