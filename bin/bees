@@ -1,4 +1,4 @@
-#!/usr/bin/env lua
+#!/bin/lua
 local argv = {...}
 
 local function write_crash(msg)

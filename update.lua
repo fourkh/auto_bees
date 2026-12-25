@@ -51,6 +51,17 @@ local function trim(text)
   return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- OpenOS ждёт LF, особенно в shebang исполняемых файлов: CRLF в первой
+-- строке ломает запуск (Interpreter\r / envlua: file not found). Все файлы
+-- репозитория текстовые, поэтому нормализуем переводы строк при установке.
+local function normalize_text(content)
+  if type(content) ~= "string" then return content end
+  content = content:gsub("^\239\187\191", "")
+  content = content:gsub("\r\n", "\n")
+  content = content:gsub("\r", "\n")
+  return content
+end
+
 local function sanitize_token(text)
   if not text then return nil end
   text = tostring(text):gsub("^\239\187\191", "")
@@ -301,10 +312,10 @@ local function download_file(opts, token, repo_path)
     if content ~= nil then
       if candidate.api then
         local processed, process_err = extract_api_content(content, repo_path)
-        if processed ~= nil then return processed end
+        if processed ~= nil then return normalize_text(processed) end
         return nil, process_err, nil
       end
-      return content
+      return normalize_text(content)
     end
     last_error, last_code = err, code
   end
