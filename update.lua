@@ -51,6 +51,24 @@ local function trim(text)
   return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+local function sanitize_token(text)
+  if not text then return nil end
+  text = tostring(text):gsub("^\239\187\191", "")
+  local first_line = text:match("[^\r\n]+")
+  if not first_line then return nil end
+  local token = trim(first_line)
+  local unquoted = token:match('^"(.*)"$') or token:match("^'(.*)'$")
+  if unquoted then token = trim(unquoted) end
+  local lower = token:lower()
+  if lower:sub(1, 7) == "bearer " then
+    token = trim(token:sub(8))
+  elseif lower:sub(1, 6) == "token " then
+    token = trim(token:sub(7))
+  end
+  if token == "" then return nil end
+  return token
+end
+
 local function parse_args(argv)
   local opts = {
     user = DEFAULT_USER,
@@ -76,14 +94,12 @@ local function parse_args(argv)
 end
 
 local function read_token(opts)
-  if opts.token and opts.token ~= "" then return trim(opts.token) end
+  if opts.token and opts.token ~= "" then return sanitize_token(opts.token) end
   local handle = io.open(TOKEN_FILE, "r")
   if not handle then return nil end
   local text = handle:read("*a")
   handle:close()
-  text = trim(text)
-  if text == "" then return nil end
-  return text
+  return sanitize_token(text)
 end
 
 local function is_callable(value)
@@ -100,6 +116,82 @@ local function request_member(request, name)
     return nil, "request method '" .. name .. "' is unavailable"
   end
   return member
+end
+
+-- OpenComputers отдаёт текст Java-исключения вместо HTTP-кода.
+-- Для 404 Java бросает FileNotFoundException только с URL в сообщении.
+local function classify_http_error(url, err)
+  local message = tostring(err or "unknown error")
+  local code = tonumber(message:match("HTTP response code:%s*(%d+)"))
+    or tonumber(message:match("HTTP%s+(%d+)"))
+  if not code then
+    local lower = message:lower()
+    if message == url
+      or message:sub(1, #url) == url
+      or message:match("^https?://%S+$")
+      or lower == "file not found"
+      or lower == "http 404" then
+      code = 404
+    end
+  end
+  return message, code
+end
+
+local B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+local function decode_base64(data)
+  data = tostring(data or ""):gsub("[^%w%+/=]", "")
+  local out = {}
+  local index = 1
+  while index <= #data do
+    local c1 = data:sub(index, index)
+    if c1 == "" or c1 == "=" then break end
+    local c2 = data:sub(index + 1, index + 1)
+    local c3 = data:sub(index + 2, index + 2)
+    local c4 = data:sub(index + 3, index + 3)
+    local p1 = B64_CHARS:find(c1, 1, true)
+    local p2 = B64_CHARS:find(c2, 1, true)
+    if not p1 or not p2 then return nil end
+    local a = p1 - 1
+    local b = p2 - 1
+    out[#out + 1] = string.char(a * 4 + math.floor(b / 16))
+    if c3 ~= "" and c3 ~= "=" then
+      local p3 = B64_CHARS:find(c3, 1, true)
+      if not p3 then return nil end
+      local c = p3 - 1
+      out[#out + 1] = string.char((b % 16) * 16 + math.floor(c / 4))
+      if c4 ~= "" and c4 ~= "=" then
+        local p4 = B64_CHARS:find(c4, 1, true)
+        if not p4 then return nil end
+        out[#out + 1] = string.char((c % 4) * 64 + (p4 - 1))
+      end
+    end
+    index = index + 4
+  end
+  return table.concat(out)
+end
+
+-- Если GitHub вернул JSON вместо raw (например, из-за Accept), достаём base64.
+local function extract_api_content(body, repo_path)
+  if type(body) ~= "string" then
+    return nil, "empty API response for " .. tostring(repo_path)
+  end
+  if body:find('"encoding"%s*:%s*"base64"') then
+    local encoded = body:match('"content"%s*:%s*"([^"]*)"')
+    if not encoded then
+      return nil, "API response has no content field for " .. tostring(repo_path)
+    end
+    encoded = encoded:gsub("\\n", ""):gsub("\\r", ""):gsub("\\/", "/")
+    local decoded = decode_base64(encoded)
+    if not decoded then
+      return nil, "cannot decode base64 API response for " .. tostring(repo_path)
+    end
+    return decoded
+  end
+  if body:sub(1, 1) == "{" then
+    return nil, "unexpected JSON API response for " .. tostring(repo_path)
+  end
+  return body
 end
 
 -- GET через internet card. Возвращает тело ответа, ошибку и HTTP-код.
@@ -125,7 +217,10 @@ local function http_get(url, headers)
       local ok, connected, connect_err = pcall(function() return finish_connect() end)
       if not ok then return fail("connect error: " .. tostring(connected)) end
       if connected == true then break end
-      if connect_err then return fail("connect failed: " .. tostring(connect_err)) end
+      if connect_err then
+        local message, code = classify_http_error(url, connect_err)
+        return fail("connect failed: " .. message, code)
+      end
       if computer.uptime() - started > 15 then return fail("connection timeout") end
       computer.pullSignal(0.05)
     end
@@ -170,35 +265,47 @@ local function http_get(url, headers)
 end
 
 local function download_file(opts, token, repo_path)
+  repo_path = tostring(repo_path):gsub("^/+", "")
+  local cache_buster = tostring(os.time())
   local raw_url = string.format(
-    "https://raw.githubusercontent.com/%s/%s/%s/%s",
-    opts.user, opts.repo, opts.branch, repo_path
+    "https://raw.githubusercontent.com/%s/%s/%s/%s?t=%s",
+    opts.user, opts.repo, opts.branch, repo_path, cache_buster
   )
-  local urls = { { url = raw_url, api = false } }
-
-  -- Для приватного репозитория raw.githubusercontent может не отдать файл
-  -- даже с токеном, поэтому пробуем GitHub Contents API.
+  local api_url = string.format(
+    "https://api.github.com/repos/%s/%s/contents/%s?ref=%s",
+    opts.user, opts.repo, repo_path, opts.branch
+  )
+  local candidates = {}
   if token then
-    urls[#urls + 1] = {
-      url = string.format(
-        "https://api.github.com/repos/%s/%s/contents/%s?ref=%s",
-        opts.user, opts.repo, repo_path, opts.branch
-      ),
-      api = true,
-    }
+    -- Приватный репозиторий: основной путь — Contents API с Bearer-токеном.
+    -- raw.githubusercontent не используем с токеном (он его не авторизует).
+    candidates[#candidates + 1] = { url = api_url, api = true }
+    -- Fallback для публичного репозитория, если токен вдруг не подошёл.
+    candidates[#candidates + 1] = { url = raw_url, api = false }
+  else
+    candidates[#candidates + 1] = { url = raw_url, api = false }
   end
 
   local last_error, last_code
-  for _, candidate in ipairs(urls) do
+  for _, candidate in ipairs(candidates) do
     local headers = {
       ["User-Agent"] = "OpenComputers-Updater",
       ["Cache-Control"] = "no-cache",
     }
-    if token then headers["Authorization"] = "token " .. token end
-    if candidate.api then headers["Accept"] = "application/vnd.github.raw" end
+    if candidate.api then
+      headers["Accept"] = "application/vnd.github.raw+json"
+      if token then headers["Authorization"] = "Bearer " .. token end
+    end
 
     local content, err, code = http_get(candidate.url, headers)
-    if content ~= nil then return content end
+    if content ~= nil then
+      if candidate.api then
+        local processed, process_err = extract_api_content(content, repo_path)
+        if processed ~= nil then return processed end
+        return nil, process_err, nil
+      end
+      return content
+    end
     last_error, last_code = err, code
   end
   return nil, last_error, last_code
@@ -240,6 +347,10 @@ local function main(argv)
   local token = read_token(opts)
   if not token then
     print("No GitHub token found in " .. TOKEN_FILE .. " (using public access).")
+  elseif opts.token and opts.token ~= "" then
+    print("Using GitHub token from --token.")
+  else
+    print("Using GitHub token from " .. TOKEN_FILE .. ".")
   end
 
   print("=== gtnh-bees update ===")
@@ -275,7 +386,13 @@ local function main(argv)
       if code == 401 or code == 403 then
         hint = " (check/renew token in " .. TOKEN_FILE .. ")"
       elseif code == 404 then
-        hint = " (check branch/path; private repo needs a token in " .. TOKEN_FILE .. ")"
+        if token then
+          hint = " (HTTP 404: check branch/path; token in " .. TOKEN_FILE
+            .. " must have access to " .. opts.user .. "/" .. opts.repo
+            .. " with Contents: Read-only, or classic token with repo scope)"
+        else
+          hint = " (HTTP 404: check branch/path; private repo needs a token in " .. TOKEN_FILE .. ")"
+        end
       end
       return nil, "failed " .. item.repo_path .. ": " .. tostring(err) .. hint
     end
