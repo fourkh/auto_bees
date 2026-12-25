@@ -5,7 +5,8 @@ local computer = require("computer")
 -- === НАСТРОЙКИ РЕПОЗИТОРИЯ ===
 local DEFAULT_USER   = "fourkh"
 local DEFAULT_REPO   = "auto_bees"
-local DEFAULT_BRANCH = "main"
+-- Тестовая ветка: main не обновляем, пока ветка не станет стабильной.
+local DEFAULT_BRANCH = "feature/live-status-sort-climate"
 
 -- Токен не хранится в скрипте. Для приватного репозитория положи его в файл
 -- (одной строкой) или передай через --token=... при запуске.

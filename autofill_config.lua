@@ -164,9 +164,12 @@ if not analyzerAddr then
     error("Component forestry_analyzer not found! Check Adapter on Analyzer.")
 end
 
--- 4. Existing config (preserved manual settings)
+-- 4. Existing config: берём из него только ручные настройки, но не геометрию
+--    железа (адреса, стороны и слоты определяются заново по текущему сетапу).
 local existing = read_existing(CONFIG_PATH) or {}
 local existing_roles = type(existing.roles) == "table" and existing.roles or {}
+local existing_breeder = type(existing_roles.breeder) == "table"
+    and existing_roles.breeder or {}
 
 -- 5. Detect transposer sides
 local inventory_names = {}
@@ -197,94 +200,90 @@ if not scannerSide then error("tile.for.core (scanner) not found.") end
 
 local used = { [chestSide] = true, [alvearySide] = true, [scannerSide] = true }
 
-local function usable_chest_side(side)
-    if type(side) ~= "number" or side < 0 or side > 5 or side ~= math.floor(side) then
-        return false
-    end
-    if used[side] then return false end
-    return is_chest_name(inventory_names[side])
-end
-
-local function remove_side(list, value)
-    local out = {}
-    for _, side in ipairs(list) do
-        if side ~= value then out[#out + 1] = side end
-    end
-    return out
-end
-
-local existingRecoverySide = type(existing_roles.recovery) == "table"
-    and existing_roles.recovery.side or nil
-local existingOverflowSide = type(existing_roles.overflow_storage) == "table"
-    and existing_roles.overflow_storage.side or nil
-
-local recoverySide, overflowSide
+-- Лишние сундуки определяем заново: первый свободный — recovery,
+-- второй — overflow_storage. Старые side из конфига не используем,
+-- потому что после переноса/перестановки сетапа они уже не актуальны.
 local remainingChests = {}
 for _, side in ipairs(chestSides) do
     if not used[side] then remainingChests[#remainingChests + 1] = side end
 end
 
-if usable_chest_side(existingRecoverySide) then
-    recoverySide = existingRecoverySide
-    used[recoverySide] = true
-    remainingChests = remove_side(remainingChests, recoverySide)
-end
-if usable_chest_side(existingOverflowSide) and existingOverflowSide ~= recoverySide then
-    overflowSide = existingOverflowSide
-    used[overflowSide] = true
-    remainingChests = remove_side(remainingChests, overflowSide)
-end
-
-if not recoverySide and remainingChests[1] then
-    recoverySide = table.remove(remainingChests, 1)
-    used[recoverySide] = true
-end
-if not overflowSide and remainingChests[1] then
-    overflowSide = table.remove(remainingChests, 1)
-    used[overflowSide] = true
-end
-
+local recoverySide = table.remove(remainingChests, 1)
+local overflowSide = table.remove(remainingChests, 1)
 if not recoverySide then
     error("No chest found for recovery.")
 end
-if not overflowSide then
-    local placeholder = 0
-    if used[placeholder] or recoverySide == placeholder then
-        for side = 0, 5 do
-            if not used[side] then placeholder = side; break end
-        end
-    end
-    overflowSide = placeholder
-    print("Warning: separate overflow chest not detected; using placeholder side " .. tostring(overflowSide))
-end
-
-local chestSize = transposer.getInventorySize(chestSide)
-
--- 6. Climate (preserve existing, try alveary component, default Normal/Normal)
-local detected_temperature, detected_humidity
-for addr in component.list() do
-    local proxy = component.proxy(addr)
-    if proxy and proxy.getTemperature ~= nil and proxy.getHumidity ~= nil then
-        local ok_t, temperature = pcall(proxy.getTemperature)
-        local ok_h, humidity = pcall(proxy.getHumidity)
-        if ok_t and type(temperature) == "string" and temperature ~= ""
-            and ok_h and type(humidity) == "string" and humidity ~= "" then
-            detected_temperature, detected_humidity = temperature, humidity
+used[recoverySide] = true
+if overflowSide then
+    used[overflowSide] = true
+else
+    -- Отдельного сундука под overflow нет: оставляем заглушку на свободной
+    -- стороне (обычно side 0), чтобы её можно было поправить вручную.
+    for side = 0, 5 do
+        if not used[side] then
+            overflowSide = side
+            used[side] = true
             break
         end
     end
+    if overflowSide then
+        print("Warning: separate overflow chest not detected; using placeholder side "
+            .. tostring(overflowSide))
+    else
+        print("Warning: separate overflow chest not detected and no free transposer side for placeholder")
+    end
+end
+if #remainingChests > 0 then
+    print("Warning: extra chests on unused sides: " .. table.concat(remainingChests, ", "))
 end
 
-local existingBreeder = type(existing_roles.breeder) == "table" and existing_roles.breeder or {}
-local existingClimate = type(existingBreeder.climate) == "table" and existingBreeder.climate or {}
+local chestSize = transposer.getInventorySize(chestSide)
+if type(chestSize) ~= "number" or chestSize < 1 or chestSize ~= math.floor(chestSize) then
+    error("Cannot read bee_storage inventory size from side " .. tostring(chestSide))
+end
+
+-- 6. Climate: читаем текущий климат с компонента (если он доступен),
+--    иначе берём значение из старого конфига, иначе Normal/Normal.
+local detected_temperature, detected_humidity, climateAddr
+local climate_candidates = {}
+for addr, component_type in component.list() do
+    local kind = tostring(component_type or ""):lower()
+    if kind:find("alveary", 1, true) or kind:find("forestry", 1, true) then
+        table.insert(climate_candidates, 1, addr)
+    else
+        climate_candidates[#climate_candidates + 1] = addr
+    end
+end
+for _, addr in ipairs(climate_candidates) do
+    local ok_proxy, proxy = pcall(component.proxy, addr)
+    if ok_proxy and proxy then
+        local ok_methods = pcall(function()
+            return proxy.getTemperature ~= nil and proxy.getHumidity ~= nil
+        end)
+        if ok_methods then
+            local ok_t, temperature = pcall(proxy.getTemperature)
+            local ok_h, humidity = pcall(proxy.getHumidity)
+            if ok_t and type(temperature) == "string" and temperature ~= ""
+                and ok_h and type(humidity) == "string" and humidity ~= "" then
+                detected_temperature, detected_humidity = temperature, humidity
+                climateAddr = addr
+                break
+            end
+        end
+    end
+end
+
+local existingClimate = type(existing_breeder.climate) == "table" and existing_breeder.climate or {}
 local climate = {
-    temperature = type(existingClimate.temperature) == "string" and existingClimate.temperature ~= ""
-        and existingClimate.temperature or (detected_temperature or "Normal"),
-    humidity = type(existingClimate.humidity) == "string" and existingClimate.humidity ~= ""
-        and existingClimate.humidity or (detected_humidity or "Normal")
+    temperature = detected_temperature
+        or (type(existingClimate.temperature) == "string" and existingClimate.temperature ~= ""
+            and existingClimate.temperature or "Normal"),
+    humidity = detected_humidity
+        or (type(existingClimate.humidity) == "string" and existingClimate.humidity ~= ""
+            and existingClimate.humidity or "Normal")
 }
 
--- 7. caste_items (preserve existing, discover missing from storage, fill defaults)
+-- 7. caste_items (ручные соответствия сохраняем, недостающие ищем в сундуке и добавляем defaults)
 local casteItems = copy(type(existing_roles.bee_storage) == "table"
     and type(existing_roles.bee_storage.caste_items) == "table"
     and existing_roles.bee_storage.caste_items or {})
@@ -326,7 +325,9 @@ for caste, name in pairs(defaults) do
     end
 end
 
--- 8. Build final configuration (deep-preserve existing values)
+-- 8. Build final configuration:
+--    ручные настройки (limits и т.п.) сохраняем, но все адреса, стороны,
+--    размеры и слоты текущего железа прописываем заново.
 local config = copy(existing)
 config.archive_size = config.archive_size or 32
 config.complete_imprint = config.complete_imprint or "all"
@@ -346,15 +347,15 @@ local default_limits = {
 }
 config.limits = merge(default_limits, type(config.limits) == "table" and config.limits or {})
 
-local roles = config.roles or {}
+-- Старые роли сохраняем только как основу для ручных полей;
+-- все аппаратные роли ниже пересобираются с нуля.
+local roles = copy(type(existing.roles) == "table" and existing.roles or {})
 config.roles = roles
 
 local bee_storage = type(roles.bee_storage) == "table" and roles.bee_storage or {}
 bee_storage.address = transposerAddr
 bee_storage.side = chestSide
-if type(bee_storage.reserved_slot) ~= "number" or bee_storage.reserved_slot < 1 then
-    bee_storage.reserved_slot = chestSize
-end
+bee_storage.reserved_slot = chestSize
 bee_storage.caste_items = casteItems
 roles.bee_storage = bee_storage
 
@@ -368,6 +369,7 @@ if type(breeder.output_slots) ~= "table" or #breeder.output_slots == 0 then
 end
 breeder.terminal_stable_polls = breeder.terminal_stable_polls or 10
 breeder.climate = climate
+breeder.component_address = climateAddr
 roles.breeder = breeder
 
 local scanner = type(roles.scanner) == "table" and roles.scanner or {}
@@ -388,15 +390,29 @@ if type(recovery.output_slots) ~= "table" or #recovery.output_slots == 0 then
 end
 roles.recovery = recovery
 
-local overflow = type(roles.overflow_storage) == "table" and roles.overflow_storage or {}
-overflow.address = transposerAddr
-overflow.side = overflowSide
-roles.overflow_storage = overflow
+if overflowSide then
+    local overflow = type(roles.overflow_storage) == "table" and roles.overflow_storage or {}
+    overflow.address = transposerAddr
+    overflow.side = overflowSide
+    roles.overflow_storage = overflow
+else
+    roles.overflow_storage = nil
+end
 
-roles.genetics = type(roles.genetics) == "table" and roles.genetics or {}
-roles.genetics.address = apiaryAddr
+local genetics = type(roles.genetics) == "table" and roles.genetics or {}
+genetics.address = apiaryAddr
+roles.genetics = genetics
 
--- 9. Write valid Lua configuration
+-- 9. Проверяем конфиг валидатором проекта (если модуль установлен).
+local ok_config_module, Config = pcall(require, "gtnh_bees.config")
+if ok_config_module and type(Config) == "table" and type(Config.validate) == "function" then
+    local valid, validation_err = Config.validate(config)
+    if not valid then
+        error("Generated config failed validation: " .. tostring(validation_err))
+    end
+end
+
+-- 10. Write valid Lua configuration
 local ok_serialize, rendered = pcall(function()
     return "return " .. serialize(config) .. "\n"
 end)
@@ -411,4 +427,14 @@ local close_ok, close_err = handle:close()
 if not write_ok or not close_ok then
     error("Config write failed: " .. tostring(write_err or close_err))
 end
+print("Detected topology:")
+print("  transposer = " .. tostring(transposerAddr))
+print("  genetics   = " .. tostring(apiaryAddr))
+print("  bee_storage: side " .. tostring(chestSide) .. ", slots " .. tostring(chestSize)
+    .. ", reserved_slot " .. tostring(chestSize))
+print("  breeder    : side " .. tostring(alvearySide) .. ", climate "
+    .. tostring(climate.temperature) .. " / " .. tostring(climate.humidity))
+print("  scanner    : side " .. tostring(scannerSide) .. ", component " .. tostring(analyzerAddr))
+print("  recovery   : side " .. tostring(recoverySide))
+print("  overflow   : side " .. tostring(overflowSide))
 print("Config written to " .. CONFIG_PATH)

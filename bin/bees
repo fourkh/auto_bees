@@ -1,4 +1,25 @@
 #!/usr/bin/env lua
 local argv = {...}
-local ok, err = require("gtnh_bees.main").run(argv)
-if not ok then io.stderr:write(tostring(err), "\n"); os.exit(1) end
+
+local function write_crash(msg)
+  local f = io.open("/home/crush.txt", "w")
+  if f then
+    f:write(os.date("%Y-%m-%d %H:%M:%S") .. " | CRASH:\n")
+    f:write(tostring(msg) .. "\n")
+    f:close()
+  end
+end
+
+local call_ok, ok, err = xpcall(function()
+  return require("gtnh_bees.main").run(argv)
+end, debug.traceback)
+
+if not call_ok then
+  write_crash(ok)
+  io.stderr:write(tostring(ok), "\n")
+  os.exit(1)
+elseif not ok then
+  write_crash(err)
+  io.stderr:write(tostring(err), "\n")
+  os.exit(1)
+end
