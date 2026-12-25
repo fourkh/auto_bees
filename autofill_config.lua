@@ -133,6 +133,29 @@ local function is_chest_name(name)
         or lower:find("drawer", 1, true) ~= nil
 end
 
+-- Проверяем, что в слоте именно пчела. Транспозер в GTNH может отдавать
+-- готовый individual, а может только имя предмета Forestry:bee*GE.
+local function is_bee_stack(stack)
+    if type(stack) ~= "table" then return false end
+    if type(stack.individual) == "table" then
+        local kind = stack.individual.type
+        if kind == nil or tostring(kind):lower() == "bee" then return true end
+    end
+    if stack.type == "bee" then return true end
+    local name = type(stack.name) == "string" and stack.name:lower() or ""
+    if name == "" then return false end
+    if name:find("beecomb", 1, true) or name:find("beelarva", 1, true)
+        or name:find("beepollen", 1, true) or name:find("beef", 1, true) then
+        return false
+    end
+    local caste = name:find("drone", 1, true) or name:find("princess", 1, true)
+        or name:find("queen", 1, true)
+    return name:find("beedrone", 1, true) ~= nil
+        or name:find("beeprincess", 1, true) ~= nil
+        or name:find("beequeen", 1, true) ~= nil
+        or (name:find("bee", 1, true) ~= nil and caste ~= nil)
+end
+
 -- 1. Transposer
 local transposerAddr = component.list("transposer")()
 if not transposerAddr then error("Transposer not found.") end
@@ -174,7 +197,7 @@ local existing_breeder = type(existing_roles.breeder) == "table"
 -- 5. Detect transposer sides
 local inventory_names = {}
 local chestSides = {}
-local chestSide, alvearySide, scannerSide
+local alvearySide, scannerSide
 
 for side = 0, 5 do
     local name = side_name(transposer, side)
@@ -182,21 +205,99 @@ for side = 0, 5 do
         inventory_names[side] = name
         local lower = name:lower()
         print("Side " .. side .. ": " .. name)
-        if lower:find("apiculture", 1, true) then
-            chestSide = chestSide or side
-        elseif lower:find("alveary", 1, true) then
+        if lower:find("alveary", 1, true) then
             alvearySide = alvearySide or side
         elseif lower:find("tile.for.core", 1, true) or lower:find("analyzer", 1, true) then
             scannerSide = scannerSide or side
-        elseif is_chest_name(name) then
+        elseif lower:find("apiculture", 1, true) or is_chest_name(name) then
             chestSides[#chestSides + 1] = side
         end
     end
 end
 
-if not chestSide then error("apicultureChest (bee_storage) not found.") end
 if not alvearySide then error("alveary (breeder) not found.") end
 if not scannerSide then error("tile.for.core (scanner) not found.") end
+if #chestSides == 0 then error("No chest inventories found on transposer sides.") end
+
+-- Все три склада могут быть одинаковыми tile.CompressedChest, поэтому
+-- главный bee_storage ищем по содержимому: у него в последнем слоте
+-- (reserved_slot) лежит шаблонная пчела. Пустые/вспомогательные сундуки
+-- затем уходят в recovery и overflow_storage.
+local chestCandidates = {}
+for _, side in ipairs(chestSides) do
+    local name = inventory_names[side]
+    local ok_size, size = pcall(transposer.getInventorySize, side)
+    if ok_size and type(size) == "number" and size >= 1 and size == math.floor(size) then
+        local ok_stack, last_stack = pcall(transposer.getStackInSlot, side, size)
+        local lower = name:lower()
+        chestCandidates[#chestCandidates + 1] = {
+            side = side,
+            name = name,
+            lower = lower,
+            size = size,
+            apiculture = lower:find("apiculture", 1, true) ~= nil,
+            last_slot_bee = ok_stack and is_bee_stack(last_stack),
+        }
+    else
+        print("Warning: cannot read inventory size for side " .. tostring(side)
+            .. " (" .. tostring(name) .. ")")
+    end
+end
+if #chestCandidates == 0 then
+    error("No usable chest inventory found on transposer sides.")
+end
+
+local beeStorage = nil
+
+-- 1. Отдельный Apiarist's Chest, если он есть.
+for _, candidate in ipairs(chestCandidates) do
+    if candidate.apiculture then
+        if not beeStorage or (candidate.last_slot_bee and not beeStorage.last_slot_bee) then
+            beeStorage = candidate
+        end
+    end
+end
+
+-- 2. Иначе — сундук с шаблонной пчелой в последнем слоте.
+if not beeStorage then
+    for _, candidate in ipairs(chestCandidates) do
+        if candidate.last_slot_bee then
+            beeStorage = candidate
+            break
+        end
+    end
+end
+
+-- 3. Если в последнем слоте шаблона нет, ищем пчёл в любом слоте и
+--    выбираем сундук с наибольшим числом занятых пчёлами слотов.
+if not beeStorage then
+    local bestCount = 0
+    for _, candidate in ipairs(chestCandidates) do
+        local beeCount = 0
+        for slot = candidate.size, 1, -1 do
+            local ok_stack, stack = pcall(transposer.getStackInSlot, candidate.side, slot)
+            if ok_stack and is_bee_stack(stack) then beeCount = beeCount + 1 end
+        end
+        candidate.bee_count = beeCount
+        if beeCount > bestCount then
+            bestCount = beeCount
+            beeStorage = candidate
+        end
+    end
+end
+
+-- 4. Совсем пустой сетап: берём первый подходящий сундук (по номеру стороны).
+if not beeStorage then
+    beeStorage = chestCandidates[1]
+    print("Warning: no bee stack found in any chest; using first chest side "
+        .. tostring(beeStorage.side))
+end
+
+local chestSide = beeStorage.side
+local chestSize = beeStorage.size
+print("Selected bee_storage: side " .. tostring(chestSide) .. " (" .. tostring(beeStorage.name)
+    .. ", " .. tostring(chestSize) .. " slots"
+    .. (beeStorage.last_slot_bee and ", template bee in last slot" or "") .. ")")
 
 local used = { [chestSide] = true, [alvearySide] = true, [scannerSide] = true }
 
@@ -204,14 +305,17 @@ local used = { [chestSide] = true, [alvearySide] = true, [scannerSide] = true }
 -- второй — overflow_storage. Старые side из конфига не используем,
 -- потому что после переноса/перестановки сетапа они уже не актуальны.
 local remainingChests = {}
-for _, side in ipairs(chestSides) do
-    if not used[side] then remainingChests[#remainingChests + 1] = side end
+for _, candidate in ipairs(chestCandidates) do
+    if not used[candidate.side] then
+        remainingChests[#remainingChests + 1] = candidate.side
+    end
 end
 
 local recoverySide = table.remove(remainingChests, 1)
 local overflowSide = table.remove(remainingChests, 1)
 if not recoverySide then
-    error("No chest found for recovery.")
+    error("No second chest found for recovery (bee_storage is side "
+        .. tostring(chestSide) .. ").")
 end
 used[recoverySide] = true
 if overflowSide then
@@ -235,11 +339,6 @@ else
 end
 if #remainingChests > 0 then
     print("Warning: extra chests on unused sides: " .. table.concat(remainingChests, ", "))
-end
-
-local chestSize = transposer.getInventorySize(chestSide)
-if type(chestSize) ~= "number" or chestSize < 1 or chestSize ~= math.floor(chestSize) then
-    error("Cannot read bee_storage inventory size from side " .. tostring(chestSide))
 end
 
 -- 6. Climate: читаем текущий климат с компонента (если он доступен),
