@@ -4,13 +4,6 @@ local Inventory = require("gtnh_bees.inventory")
 local util = require("gtnh_bees.util")
 
 local M = {}
-local function dlog(msg)
-  local f = io.open("/home/bee_debug.log", "a")
-  if f then
-    f:write(os.date("%H:%M:%S") .. " | " .. tostring(msg) .. "\n")
-    f:close()
-  end
-end
 
 local COLLECTION_LIMIT = 4096
 
@@ -27,6 +20,26 @@ end
 
 local function positive_integer(value)
   return finite_integer(value,1)
+end
+
+local function species_name(adapter, uid)
+  if type(uid) ~= "string" or uid == "" then return "unknown" end
+  local names = adapter and adapter._species_names
+  local name = type(names)=="table" and names[uid] or nil
+  if type(name)=="string" and name ~= "" then return name end
+  local short = uid:gsub("^.*[.%:]", "")
+  return short ~= "" and short or uid
+end
+
+local function species_label(adapter, uid)
+  if type(uid) ~= "string" or uid == "" then return "unknown" end
+  local name = species_name(adapter, uid)
+  if name ~= uid then return name .. " (" .. uid .. ")" end
+  return uid
+end
+
+local function output_line(adapter, message)
+  print("[gtnh-bees] " .. tostring(message))
 end
 
 local function values(value)
@@ -112,6 +125,13 @@ function M.list_species(_, role, adapter)
   end
 
   adapter._official_species = list
+  local names = {}
+  for _, item in ipairs(list) do
+    if type(item) == "table" and type(item.uid) == "string" then
+      names[item.uid] = type(item.name) == "string" and item.name or item.uid
+    end
+  end
+  adapter._species_names = names
   return list
 end
 
@@ -391,6 +411,11 @@ function M.scan_generation(adapter, bee, limit, options)
     return nil, "scanner needs explicit input_slot, output_slots, and official forestry_analyzer component_address"
   end
 
+  local scan_source = bee.inventory or "bee_storage"
+  local scan_label = type(bee.active) == "string" and species_label(adapter, bee.active)
+    or tostring(bee.caste or "bee")
+  print("Scanning " .. scan_label .. " from " .. tostring(scan_source) .. " slot " .. tostring(bee.slot))
+
   restore(adapter, "scanner")
   for _,slot in ipairs(unique_slots(role)) do
     local raw, err = adapter:raw_stack("scanner",slot)
@@ -424,7 +449,19 @@ function M.scan_generation(adapter, bee, limit, options)
           decoded.scanned = true
           local returned, stored_or_err=adapter:return_output("scanner",slot,decoded,options)
           if not returned then return {operation="scanning",safe=false,complete=false,error=stored_or_err,location="scanner slot "..slot} end
-          return {operation="scanning",safe=true,complete=true,bee=type(stored_or_err)=="table" and stored_or_err or decoded,identity={caste=decoded.caste,active=decoded.active,inactive=decoded.inactive},location="bee_storage",scanned=true}
+          local stored = type(stored_or_err)=="table" and stored_or_err or decoded
+          local redirected, moved, reason = adapter:redirect_climate_incompatible(stored, decoded)
+          if type(redirected) == "table" then stored = redirected end
+          local result = {
+            operation="scanning", safe=true, complete=true, bee=stored,
+            identity={caste=decoded.caste,active=decoded.active,inactive=decoded.inactive},
+            location="bee_storage", scanned=true
+          }
+          if moved == true then
+            result.overflow_storage = true
+            result.climate_reason = reason
+          end
+          return result
         end
       end
     end
@@ -454,7 +491,6 @@ local function machine_cycle(adapter, princess, drone, limit)
   local stable_required=role.terminal_stable_polls or 2
   if not positive_integer(stable_required) then return nil,"breeder terminal stability count is not a finite positive integer" end
 
-  dlog("START machine_cycle")
   restore(adapter,"breeder")
   for _,slot in ipairs(unique_slots(role)) do
     local raw, read_err=adapter:raw_stack("breeder",slot)
@@ -466,7 +502,6 @@ local function machine_cycle(adapter, princess, drone, limit)
   if not first then return nil,first_err end
 
   local function recover_cycle(reason,outputs)
-    dlog("RECOVER_CYCLE reason=" .. tostring(reason))
     local safe,location=restore(adapter,"breeder")
     if not safe then return {safe=false,complete=false,error=tostring(reason),location=location,outputs=outputs or {}} end
     return {safe=true,complete=false,error=tostring(reason),location="bee_storage",outputs=outputs or {}}
@@ -507,7 +542,6 @@ local function machine_cycle(adapter, princess, drone, limit)
   end
   if not ready then return recover_cycle("breeder limit reached before a stable terminal state with consumed inputs and physical outputs") end
 
-  dlog("BREEDER_READY terminal_counts=" .. util.canonical(terminal_counts))
   local outputs={}
   for _,slot in ipairs(role.output_slots) do
     local budget=terminal_counts[slot] or 0
@@ -515,26 +549,16 @@ local function machine_cycle(adapter, princess, drone, limit)
       local raw,read_err=adapter:raw_stack("breeder",slot)
       if read_err then return recover_cycle(read_err,outputs) end
       if not raw then break end
-      dlog(string.format("SLOT=%d name=%s size=%s has_ind=%s isAnalyzed=%s",
-        slot, tostring(raw.name), tostring(raw.size), tostring(raw.individual ~= nil),
-        tostring(type(raw.individual)=="table" and raw.individual.isAnalyzed)))
       local decoded=adapter:decode(raw,{role="breeder",slot=slot})
       if type(raw.individual) ~= "table" or raw.individual.isAnalyzed ~= true then
         decoded = nil
       end
-      dlog("AFTER_DECODE slot=" .. slot .. " decoded=" .. tostring(decoded ~= nil))
       if not decoded then
         local transport=M.identify_stack(raw,{role="breeder",slot=slot},adapter)
-        dlog("IDENTIFY_STACK slot=" .. slot .. " transport=" .. tostring(transport ~= nil))
         if transport then
           local scan_options={}
           if transport.inventory=="bee_storage" then scan_options.blocked_storage_slot=transport.slot end
           local scanned=M.scan_generation(adapter,transport,adapter.config.limits.scanning,scan_options)
-          dlog(string.format("SCAN_RESULT slot=%d safe=%s complete=%s bee_inv=%s bee_slot=%s err=%s",
-            slot, tostring(scanned and scanned.safe), tostring(scanned and scanned.complete),
-            tostring(scanned and scanned.bee and scanned.bee.inventory),
-            tostring(scanned and scanned.bee and scanned.bee.slot),
-            tostring(scanned and scanned.error)))
           if type(scanned)~="table" or scanned.safe~=true or scanned.complete~=true then
             local reason=(type(scanned)=="table" and scanned.error) or "output scanning returned no safety attestation"
             local recovered=recover_cycle(reason,outputs)
@@ -546,7 +570,6 @@ local function machine_cycle(adapter, princess, drone, limit)
           end
           decoded=scanned.bee
         else
-          dlog("DUMP_RECOVERY slot=" .. slot .. " name=" .. tostring(raw.name))
           local rec=adapter.config.roles.recovery
           local rec_size=rec and adapter:invoke(rec.address,"getInventorySize",rec.side) or 0
           local rem_count=physical_count(raw) or 1
@@ -566,10 +589,13 @@ local function machine_cycle(adapter, princess, drone, limit)
           break
         end
       else
-        dlog("DIRECT_RETURN slot=" .. slot)
         local returned,stored_or_err=adapter:return_output("breeder",slot,decoded)
         if not returned then return recover_cycle(stored_or_err,outputs) end
-        if type(stored_or_err)=="table" then
+        local stored = type(stored_or_err)=="table" and stored_or_err or decoded
+        local redirected = adapter:redirect_climate_incompatible(stored, decoded)
+        if type(redirected) == "table" then
+          decoded = redirected
+        elseif type(stored_or_err)=="table" then
           decoded=stored_or_err
         else
           local storage=adapter.config.roles.bee_storage
@@ -597,11 +623,9 @@ local function machine_cycle(adapter, princess, drone, limit)
     if remaining then return recover_cycle("breeder output slot "..slot.." did not drain within its stable observed physical count",outputs) end
   end
 
-  dlog("BEFORE_FINAL_SCAN_AND_RESTORE")
   for _,slot in ipairs(unique_slots(role)) do
     local rem=adapter:raw_stack("breeder",slot)
     if rem then
-      dlog("LATE_ITEM_FOUND slot=" .. slot .. " name=" .. tostring(rem.name))
       local tr=M.identify_stack(rem,{role="breeder",slot=slot},adapter)
       if tr then M.scan_generation(adapter,tr,adapter.config.limits.scanning,{}) end
     end
@@ -617,7 +641,13 @@ local function machine_cycle(adapter, princess, drone, limit)
     end
     if observation<stable_required then adapter:wait_tick() end
   end
-  dlog("END machine_cycle SUCCESS outputs=" .. tostring(#outputs))
+  print("[Hive] Cycle finished: " .. tostring(#outputs) .. " output(s)")
+  for _,bee in ipairs(outputs) do
+    print(string.format("[Hive] Output: caste=%s active=%s inactive=%s",
+      tostring(bee.caste or "unknown"),
+      species_label(adapter, bee.active),
+      species_label(adapter, bee.inactive)))
+  end
   return {safe=true,complete=true,location="bee_storage",outputs=outputs}
 end
 
@@ -625,6 +655,19 @@ end
 function M.breed_generation(adapter, step, limit)
   local uid = step.uid or step.archive_uid
   if not step.princess or not step.drone or type(uid)~="string" then return nil,"breeding request lacks physical parents or target UID" end
+  local target_uid = type(step.target) == "string" and step.target or uid
+  local orientation = type(step.orientation) == "table" and step.orientation or {}
+  local princess_uid = orientation.princess or (type(step.princess)=="table" and step.princess.active) or nil
+  local drone_uid = orientation.drone or (type(step.drone)=="table" and step.drone.active) or nil
+  local target_label = species_label(adapter, target_uid)
+  print("[Target: " .. target_label .. "]")
+  if type(princess_uid) == "string" and type(drone_uid) == "string" then
+    print("Step: " .. species_label(adapter, princess_uid) .. " (Princess) + " .. species_label(adapter, drone_uid) .. " (Drone)")
+    print("Breeding [" .. species_label(adapter, princess_uid) .. " + " .. species_label(adapter, drone_uid)
+      .. " -> " .. species_label(adapter, uid) .. "]")
+  else
+    print("Breeding [" .. species_label(adapter, uid) .. "]")
+  end
   local result,err=machine_cycle(adapter,step.princess,step.drone,limit)
   if not result then return nil,err end
   result.uid=uid
@@ -643,6 +686,13 @@ function M.breed_generation(adapter, step, limit)
 end
 
 function M.convert_generation(adapter,uid,princess,drone,limit)
+  adapter._conversion_generations = adapter._conversion_generations or {}
+  local generation = (adapter._conversion_generations[uid] or 0) + 1
+  adapter._conversion_generations[uid] = generation
+  print("[Target: " .. species_label(adapter, uid) .. "]")
+  local source_uid = type(princess) == "table" and princess.active or nil
+  print("Conversion " .. species_label(adapter, source_uid) .. " -> " .. species_label(adapter, uid)
+    .. " (gen " .. tostring(generation) .. ")")
   local result,err=machine_cycle(adapter,princess,drone,limit)
   if not result then return nil,err end
   result.operation,result.uid="conversion",uid
@@ -667,6 +717,8 @@ end
 
 function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   local reserved_slot=adapter.config.roles.bee_storage.reserved_slot
+  print("[Target: " .. species_label(adapter, uid) .. "]")
+  print("Imprint from template")
   local template_proven=type(template)=="table" and template.caste=="drone" and template.scanned==true
     and template.inventory=="bee_storage" and positive_integer(template.slot) and template.slot==reserved_slot
     and template.size==1 and template.genome~=nil

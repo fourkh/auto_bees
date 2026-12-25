@@ -33,11 +33,206 @@ local function integer(value)
   return util.finite_integer(value,1)
 end
 
+local temperature_levels = { icy=1, cold=2, normal=3, warm=4, hot=5, hell=6 }
+local humidity_levels = { arid=1, normal=2, damp=3 }
+
+local function climate_level(levels, value)
+  if type(value) ~= "string" then return nil end
+  return levels[value:lower():gsub("%s+", "")]
+end
+
+local function tolerance_bounds(value)
+  if type(value) ~= "string" then return 0, 0 end
+  local text = value:upper():gsub("%s+", "")
+  if text == "" or text == "NONE" then return 0, 0 end
+  local kind, amount = text:match("^(UP|DOWN|BOTH)[_%-]?(%d+)$")
+  if not kind then return 0, 0 end
+  amount = tonumber(amount) or 0
+  if kind == "UP" then return 0, amount end
+  if kind == "DOWN" then return amount, 0 end
+  return amount, amount
+end
+
+local function tolerance_width(value)
+  local down, up = tolerance_bounds(value)
+  return down + up
+end
+
+local function allele_climate(allele)
+  if type(allele) ~= "table" then return nil, nil end
+  local species = type(allele.species) == "table" and allele.species or nil
+  local temperature = (species and species.temperature) or allele.temperature
+  local humidity = (species and species.humidity) or allele.humidity
+  return temperature, humidity
+end
+
+local function bee_allele(target)
+  if type(target) ~= "table" then return nil end
+  if type(target.genome) == "table" then
+    local genome = target.genome
+    if type(genome.active) == "table" then return genome.active end
+    if type(genome.inactive) == "table" then return genome.inactive end
+    return nil
+  end
+  if type(target.active) == "table" then return target.active end
+  if target.temperatureTolerance ~= nil or target.speed ~= nil or target.species ~= nil then return target end
+  return nil
+end
+
+local function bee_species_name(allele)
+  if type(allele) ~= "table" then return nil end
+  local species = type(allele.species) == "table" and allele.species or nil
+  return species and species.name or species and species.uid or nil
+end
+
+function Adapter:get_hive_climate()
+  local role = self.config.roles.breeder or {}
+  local temperature, humidity
+  if type(role.climate) == "table" then
+    temperature, humidity = role.climate.temperature, role.climate.humidity
+  end
+  if not temperature or not humidity then
+    local address = role.component_address or role.address
+    local proxy = address and self.proxies[address] or nil
+    if proxy then
+      if not temperature and Calls.exists(proxy, "getTemperature") then
+        local value = self:invoke(address, "getTemperature")
+        if type(value) == "string" and value ~= "" then temperature = value end
+      end
+      if not humidity and Calls.exists(proxy, "getHumidity") then
+        local value = self:invoke(address, "getHumidity")
+        if type(value) == "string" and value ~= "" then humidity = value end
+      end
+    end
+  end
+  return {
+    temperature = type(temperature) == "string" and temperature or "Normal",
+    humidity = type(humidity) == "string" and humidity or "Normal"
+  }
+end
+
+function Adapter:climate_allowed(target)
+  local allele = bee_allele(target)
+  if not allele then return true, nil end
+  local base_temperature, base_humidity = allele_climate(allele)
+  local hive = self:get_hive_climate()
+
+  local base_temp_level = climate_level(temperature_levels, base_temperature)
+  local hive_temp_level = climate_level(temperature_levels, hive.temperature)
+  if base_temp_level and hive_temp_level then
+    local down, up = tolerance_bounds(allele.temperatureTolerance)
+    if hive_temp_level < base_temp_level - down or hive_temp_level > base_temp_level + up then
+      return false, string.format("hive temperature %s is outside %s tolerance %s (species %s)",
+        tostring(hive.temperature), tostring(allele.temperatureTolerance or "NONE"), tostring(base_temperature),
+        tostring(bee_species_name(allele) or "unknown"))
+    end
+  end
+
+  local base_hum_level = climate_level(humidity_levels, base_humidity)
+  local hive_hum_level = climate_level(humidity_levels, hive.humidity)
+  if base_hum_level and hive_hum_level then
+    local down, up = tolerance_bounds(allele.humidityTolerance)
+    if hive_hum_level < base_hum_level - down or hive_hum_level > base_hum_level + up then
+      return false, string.format("hive humidity %s is outside %s tolerance %s (species %s)",
+        tostring(hive.humidity), tostring(allele.humidityTolerance or "NONE"), tostring(base_humidity),
+        tostring(bee_species_name(allele) or "unknown"))
+    end
+  end
+  return true, nil
+end
+
+function Adapter:note_climate_blocked(decoded, reason)
+  local key = tostring(decoded and decoded.active) .. "\0" .. tostring(decoded and decoded.inactive)
+  if self.climate_blocked_notified[key] then return end
+  self.climate_blocked_notified[key] = true
+  print("[Climate] " .. tostring(decoded and decoded.caste or "bee") .. " "
+    .. tostring((decoded and bee_species_name(bee_allele(decoded))) or (decoded and decoded.active) or "unknown")
+    .. " is incompatible with the hive (" .. tostring(reason or "hostile environment")
+    .. "); left in bee_storage and skipped for this session")
+end
+
+function Adapter:find_empty_slot(role_name)
+  local role, err = self:role(role_name)
+  if not role then return nil, err end
+  local size, size_err = self:invoke(role.address, "getInventorySize", role.side)
+  if not util.finite_integer(size, 1) then
+    return nil, "cannot observe " .. role_name .. " inventory size: " .. tostring(size_err)
+  end
+  for slot = 1, size do
+    local raw, raw_err = self:raw_stack(role_name, slot)
+    if raw_err then return nil, raw_err end
+    if not raw then return slot, size end
+  end
+  return nil, role_name .. " is full"
+end
+
+function Adapter:move_to_overflow(source_name, source_slot, count)
+  local overflow, overflow_err = self:role("overflow_storage")
+  if not overflow then return nil, overflow_err or "overflow_storage role is not configured" end
+  local destination, find_err = self:find_empty_slot("overflow_storage")
+  if not destination then return nil, find_err end
+  local moved, move_err = self:transfer_verified(source_name, source_slot, "overflow_storage", destination, count or 1)
+  if not moved then return nil, move_err end
+  return destination
+end
+
+function Adapter:move_evidence_to_overflow(evidence)
+  if type(evidence) ~= "table" then return nil, "bee return evidence is unavailable" end
+  local locations = {}
+  if type(evidence.locations) == "table" and #evidence.locations > 0 then
+    for _, location in ipairs(evidence.locations) do
+      if type(location) == "table" then locations[#locations + 1] = location end
+    end
+  elseif evidence.inventory and evidence.slot then
+    locations[1] = {inventory=evidence.inventory, slot=evidence.slot, count=evidence.size or 1}
+  end
+  if #locations == 0 then return nil, "bee return evidence has no physical location" end
+  local moved_locations = {}
+  for _, location in ipairs(locations) do
+    local remaining = tonumber(location.count) or 1
+    while remaining > 0 do
+      local destination, move_err = self:move_to_overflow(location.inventory, location.slot, remaining)
+      if not destination then
+        if #moved_locations > 0 then
+          local updated = util.copy(evidence)
+          updated.locations = moved_locations
+          updated.slot = #moved_locations == 1 and moved_locations[1].slot or nil
+          updated.inventory = "overflow_storage"
+          -- Preserve the partially moved evidence so callers can still see it.
+          evidence.partial_overflow = updated
+        end
+        return nil, move_err
+      end
+      moved_locations[#moved_locations + 1] = {inventory="overflow_storage", slot=destination, count=remaining}
+      remaining = 0
+    end
+  end
+  local moved = util.copy(evidence)
+  moved.inventory = "overflow_storage"
+  moved.slot = #moved_locations == 1 and moved_locations[1].slot or nil
+  moved.locations = moved_locations
+  return moved
+end
+
+function Adapter:redirect_climate_incompatible(evidence, decoded)
+  local allowed, reason = self:climate_allowed(decoded)
+  if allowed ~= false then return evidence, false, nil end
+  local moved, move_err = self:move_evidence_to_overflow(evidence)
+  if not moved then
+    self:note_climate_blocked(decoded, reason .. "; overflow_storage unavailable: " .. tostring(move_err))
+    return evidence, false, reason
+  end
+  print("[Climate] Moved " .. tostring(decoded.caste or "bee") .. " "
+    .. tostring(bee_species_name(bee_allele(decoded)) or decoded.active or "unknown")
+    .. " to overflow_storage (" .. tostring(reason) .. ")")
+  return moved, true, reason
+end
+
 function Adapter.new(config, driver, runtime)
   assert(type(driver) == "table", "an official-API genetics driver is required")
   assert(type(config)=="table"and type(config.limits)=="table","finite hardware limits are required")
   for name,value in pairs(config.limits)do assert(util.finite_integer(value,1),"hardware limit '"..tostring(name).."' must be a finite positive integer")end
-  local self = setmetatable({config=config, driver=driver, runtime=lazy_runtime(runtime), proxies={}, decoded={}, requires_mutation_surplus=true}, Adapter)
+  local self = setmetatable({config=config, driver=driver, runtime=lazy_runtime(runtime), proxies={}, decoded={}, requires_mutation_surplus=true, climate_blocked_notified={}}, Adapter)
   local addresses = {}
   for _, role in pairs(config.roles) do
     addresses[role.address] = true
@@ -77,7 +272,11 @@ end
 
 function Adapter:validate_topology()
   local storage = self.config.roles.bee_storage
-  for _, name in ipairs({"bee_storage", "breeder", "scanner", "recovery"}) do
+  local inventory_roles = {"bee_storage", "breeder", "scanner", "recovery"}
+  if self.config.roles.overflow_storage ~= nil then
+    inventory_roles[#inventory_roles + 1] = "overflow_storage"
+  end
+  for _, name in ipairs(inventory_roles) do
     local role, proxy = self:role(name)
     if not role then return nil, proxy end
     if not util.finite_integer(role.side,0,5)then return nil,"inventory role '"..name.."' side must be a finite integer from 0 through 5"end
@@ -292,7 +491,23 @@ local function storage_snapshot(self, blocked_storage_slot, protect_non_bees)
       if decoded then
         local bee, bee_err = Inventory.bee(decoded, {inventory="bee_storage", slot=slot})
         if not bee then return nil, "bee_storage slot " .. slot .. ": " .. bee_err end
-        snapshot.bees[#snapshot.bees + 1] = bee
+        local allowed, climate_reason
+        if slot == role.reserved_slot then
+          allowed = true
+        else
+          allowed, climate_reason = self:climate_allowed(decoded)
+        end
+        if allowed == false then
+          self:note_climate_blocked(decoded, climate_reason)
+          local count = tonumber(decoded.size) or stack_size(raw) or 1
+          local maximum = tonumber(decoded.maxSize) or count
+          snapshot.bees[#snapshot.bees + 1] = {
+            slot=slot, size=count, maxSize=maximum, unavailable=true,
+            climate_blocked=true, scanned=true
+          }
+        else
+          snapshot.bees[#snapshot.bees + 1] = bee
+        end
       elseif decode_err == "not a bee" then
         if protect_non_bees then
           snapshot.bees[#snapshot.bees + 1] = {slot=slot, size=stack_size(raw), maxSize=stack_size(raw), unavailable=true}
@@ -547,6 +762,165 @@ function Adapter:prepare_storage()
   return nil,"storage analysis did not converge within the finite startup physical-bee bound"
 end
 
+local function active_genome(bee)
+  local genome = type(bee) == "table" and bee.genome or nil
+  if type(genome) ~= "table" then return {} end
+  if type(genome.active) == "table" then return genome.active end
+  if type(genome.inactive) == "table" then return genome.inactive end
+  return {}
+end
+
+local function drone_quality(bee)
+  local genome = active_genome(bee)
+  return {
+    speed = tonumber(genome.speed) or 0,
+    lifespan = tonumber(genome.lifespan) or 0,
+    temp_tol = tolerance_width(genome.temperatureTolerance),
+    hum_tol = tolerance_width(genome.humidityTolerance)
+  }
+end
+
+local function better_drone(a, b)
+  local x, y = a.quality, b.quality
+  if x.speed ~= y.speed then return x.speed > y.speed end
+  if x.lifespan ~= y.lifespan then return x.lifespan < y.lifespan end
+  if x.temp_tol ~= y.temp_tol then return x.temp_tol > y.temp_tol end
+  if x.hum_tol ~= y.hum_tol then return x.hum_tol > y.hum_tol end
+  return a.slot < b.slot
+end
+
+function Adapter:sort_clean_storage(options)
+  options = options or {}
+  local storage, storage_err = self:role("bee_storage")
+  if not storage then return nil, storage_err end
+  local overflow, overflow_err = self:role("overflow_storage")
+  if not overflow then
+    return nil, "overflow_storage role is not configured: " .. tostring(overflow_err)
+  end
+  local keep_limit = tonumber(options.keep_per_species or storage.keep_per_species or 3)
+  if not util.finite_integer(keep_limit, 1) then
+    return nil, "keep_per_species must be a finite positive integer"
+  end
+  local size, size_err = self:invoke(storage.address, "getInventorySize", storage.side)
+  if not util.finite_integer(size, 1) then
+    return nil, "cannot observe bee_storage size: " .. tostring(size_err)
+  end
+
+  print("[Sort] Scanning bee_storage (" .. size .. " slots, keep max " .. keep_limit .. " pure drones per species)")
+
+  local entries, owned_pure = {}, {}
+  local total_bees = 0
+  for slot = 1, size do
+    if slot ~= storage.reserved_slot then
+      local raw, raw_err = self:raw_stack("bee_storage", slot)
+      if raw_err then return nil, raw_err end
+      if raw then
+        local decoded, decode_err = self:decode(raw, {role="bee_storage", slot=slot})
+        if decoded then
+          local bee, bee_err = Inventory.bee(decoded, {inventory="bee_storage", slot=slot})
+          if not bee then return nil, "bee_storage slot " .. slot .. ": " .. bee_err end
+          local count = tonumber(decoded.size) or stack_size(raw) or 1
+          bee.size = count
+          bee.maxSize = tonumber(decoded.maxSize) or math.max(count, 64)
+          local allowed, climate_reason = self:climate_allowed(decoded)
+          local entry = {
+            slot=slot, bee=bee, decoded=decoded, size=count,
+            allowed=allowed, climate_reason=climate_reason,
+            quality=drone_quality(bee)
+          }
+          entries[#entries + 1] = entry
+          total_bees = total_bees + count
+          if decoded.active == decoded.inactive and type(decoded.active) == "string" then
+            owned_pure[decoded.active] = true
+          end
+        elseif decode_err ~= "not a bee" then
+          print("[Sort] Leaving bee_storage slot " .. slot .. " untouched: " .. tostring(decode_err))
+        end
+      end
+    end
+  end
+
+  local known_species = options.known_species or options.collection or self._collection
+  local explicit_needed = options.needed_species or self._needed_species
+  local function is_needed(uid)
+    if type(uid) ~= "string" then return false end
+    if type(explicit_needed) == "table" then return explicit_needed[uid] == true end
+    if type(known_species) == "table" then return known_species[uid] ~= true end
+    return owned_pure[uid] ~= true
+  end
+
+  local to_move, pure_groups = {}, {}
+  local kept_count = 0
+  for _, entry in ipairs(entries) do
+    local bee = entry.bee
+    local move_reason
+    if entry.allowed == false then
+      move_reason = "climate incompatible: " .. tostring(entry.climate_reason)
+    elseif bee.caste == "princess" or bee.caste == "queen" then
+      -- Compatible princesses/queens are never moved.
+      move_reason = nil
+    elseif bee.caste == "drone" then
+      if bee.active == bee.inactive then
+        pure_groups[bee.active] = pure_groups[bee.active] or {}
+        pure_groups[bee.active][#pure_groups[bee.active] + 1] = entry
+      elseif not (is_needed(bee.active) or is_needed(bee.inactive)) then
+        move_reason = "hybrid genes are not needed for undiscovered species"
+      end
+    end
+    if move_reason then
+      to_move[#to_move + 1] = {slot=entry.slot, count=entry.size, bee=bee, reason=move_reason}
+    else
+      kept_count = kept_count + entry.size
+    end
+  end
+
+  for uid, group in pairs(pure_groups) do
+    table.sort(group, better_drone)
+    local kept_for_species = 0
+    for _, entry in ipairs(group) do
+      if kept_for_species >= keep_limit then
+        to_move[#to_move + 1] = {
+          slot=entry.slot, count=entry.size, bee=entry.bee,
+          reason="pure drone quota exceeded for " .. tostring(uid)
+        }
+      elseif kept_for_species + entry.size > keep_limit then
+        local excess = kept_for_species + entry.size - keep_limit
+        to_move[#to_move + 1] = {
+          slot=entry.slot, count=excess, bee=entry.bee,
+          reason="pure drone quota exceeded for " .. tostring(uid)
+        }
+        print(string.format("[Sort] Keeping best pure %s drone in slot %d; moving %d excess",
+          tostring(uid), entry.slot, excess))
+        kept_for_species = keep_limit
+      else
+        kept_for_species = kept_for_species + entry.size
+        print(string.format("[Sort] Keeping pure %s drone in slot %d (speed %.2f, lifespan %s)",
+          tostring(uid), entry.slot, entry.quality.speed, tostring(entry.quality.lifespan)))
+      end
+    end
+  end
+
+  table.sort(to_move, function(a, b) return a.slot < b.slot end)
+  local moved_total = 0
+  for _, item in ipairs(to_move) do
+    print(string.format("[Sort] Moving %s (active=%s inactive=%s) x%d from bee_storage slot %d to overflow_storage: %s",
+      tostring(item.bee.caste), tostring(item.bee.active), tostring(item.bee.inactive),
+      item.count, item.slot, item.reason))
+    local destination, move_err = self:move_to_overflow("bee_storage", item.slot, item.count)
+    if not destination then
+      local message = "overflow_storage is full or unavailable: " .. tostring(move_err)
+      print("[Sort] STOPPED: " .. message)
+      return nil, message, {moved=moved_total, kept=kept_count, total=total_bees}
+    end
+    moved_total = moved_total + item.count
+    kept_count = kept_count - item.count
+  end
+
+  print("[Sort] Done: kept " .. kept_count .. " bee(s), moved " .. moved_total
+    .. " bee(s) to overflow_storage (checked " .. total_bees .. " bee(s))")
+  return {moved=moved_total, kept=kept_count, total=total_bees, overflow_storage_moved=moved_total}
+end
+
 function Adapter:scan_bee(bee)
   local result, err = self.driver.scan_generation(self, bee, self.config.limits.scanning)
   if not result then return nil, "scan failed for bee in " .. tostring(bee.inventory) .. " slot " .. tostring(bee.slot) .. ": " .. tostring(err) end
@@ -582,9 +956,11 @@ function Adapter:produce_species(step, archive_minimum)
     if not condition.satisfied then
       local description = tostring(condition.description or condition.identity or "unknown mutation condition")
       if not condition.foundation or not self.foundation then
+        print("[Skip] Mutation " .. tostring(step.uid) .. " skipped: unmet mutation condition: " .. description)
         return preflight_attestation(self, step, "unmet mutation condition: " .. description)
       end
       if type(condition.foundation) ~= "string" or condition.foundation == "" then
+        print("[Skip] Mutation " .. tostring(step.uid) .. " skipped: foundation condition has no exact block identity: " .. description)
         return preflight_attestation(self, step, "foundation mutation condition has no exact block identity: " .. description)
       end
       if not foundations[condition.foundation] then
