@@ -540,8 +540,19 @@ local function storage_snapshot(self, blocked_storage_slot, protect_non_bees)
 end
 
 function Adapter:snapshot_storage()
+  print("[Inventory] Starting bee_storage snapshot")
   local snapshot,err=storage_snapshot(self)
-  if snapshot then self._last_snapshot=snapshot end
+  if snapshot then
+    self._last_snapshot=snapshot
+    local physical_bees=0
+    for _,bee in ipairs(snapshot.bees or {}) do
+      physical_bees=physical_bees+(bee.size or (bee.observed_bee and bee.observed_bee.size) or 0)
+    end
+    print("[Inventory] Snapshot complete: "..#(snapshot.bees or {}).." stack(s), "
+      ..physical_bees.." physical bee(s)")
+  else
+    print("[Inventory] Snapshot failed: "..tostring(err))
+  end
   return snapshot,err
 end
 
@@ -857,7 +868,7 @@ function Adapter:prepare_storage()
     end
   end
   if #pending==0 then return true end
-  local final_snapshot,final_err=storage_snapshot(self)
+  local final_snapshot,final_err=self:snapshot_storage()
   if not final_snapshot then return nil,"post-scan storage verification failed: "..tostring(final_err) end
   local final_bee_count=0
   for _,entry in ipairs(final_snapshot.bees or {}) do
