@@ -805,8 +805,8 @@ function Adapter:prepare_storage()
     if raw then
       local decoded,decode_err=self:decode(raw,{role="bee_storage",slot=slot})
       if slot==role.reserved_slot then
-        if not decoded then
-          return nil,"reserved template cannot be verified in place: "..tostring(decode_err)
+        if not decoded or decoded.caste~="drone" or decoded.scanned~=true then
+          return nil,"reserved template must be an analyzed drone: "..tostring(decode_err or "wrong caste or unscanned")
         end
         local count,count_err=physical_count(raw)
         if not count then return nil,"reserved template slot: "..count_err end
