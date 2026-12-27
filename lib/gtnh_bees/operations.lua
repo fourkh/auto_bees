@@ -227,19 +227,9 @@ function Operations:optional_imprint(uid)
         return nil,"imprint requires exactly one ordinary working princess; found "..tostring(#princesses),true
       end
       current=princesses[1]
-      if current.active~=uid then
-        return nil,"the single working princess active species does not match the selected imprint target "..uid,true
-      end
-      if current.active~=current.inactive and not self.hybrid_imprint_confirmed then
-        if type(self.confirm)~="function" then
-          return nil,"working princess is hybrid "..current.active.."/"..current.inactive.."; no interactive confirmation is available",true
-        end
-        local prompt="Working princess is hybrid "..current.active.."/"..current.inactive
-          ..". Use its active species "..current.active.." as the imprint target? [y/N]"
-        local ok,answer=pcall(self.confirm,prompt)
-        if not ok or answer~=true then return nil,"hybrid princess was not approved; imprint not started",true end
-        self.hybrid_imprint_confirmed=true
-      end
+      -- The selected UID is the breeding goal, not a requirement on the
+      -- current princess. A non-target princess can recover the target through
+      -- a target-bearing drone in the next generation.
       local pure_count,pure_err=Inventory.pure_drone_count(snapshot,uid)
       if not pure_count then return nil,"cannot verify pure target-species recovery stock: "..tostring(pure_err),false end
       if pure_count<self.archive_size then
@@ -248,7 +238,7 @@ function Operations:optional_imprint(uid)
     end
     self.notify(string.format("[Imprint] Generation %d/%d; princess before: %s/%s",
       generation,self.limits.imprint,tostring(current.active),tostring(current.inactive)))
-    local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
+    local donor,donor_score=Imprint.rank(snapshot,current,template,uid,self.archive_size)
     if not donor then return nil,"imprint donor selection failed after "..(generation-1).." generation(s): "..tostring(donor_score),true end
     if donor_score.donor_alleles_total<=0 then
       return nil,"imprint stopped: no eligible drone can contribute any of the six template trait alleles; breeding cannot improve the selected genome",true
