@@ -630,10 +630,9 @@ local function machine_cycle(adapter, princess, drone, limit)
   local snapshot,snapshot_err=adapter:snapshot_storage()
   if not snapshot then return recover_cycle("post-scan bee_storage snapshot failed: "..tostring(snapshot_err),outputs) end
   local baseline_template=Inventory.template(baseline)
-  if baseline_template then
-    local separated,separate_err=adapter:separate_template_excess(baseline_template.size,baseline_template,snapshot)
-    if not separated then return recover_cycle("reserved template protection failed: "..tostring(separate_err),outputs) end
-  end
+  local baseline_template_count=baseline_template and baseline_template.size or 0
+  local separated,separate_err=adapter:separate_template_excess(baseline_template_count,baseline_template,snapshot)
+  if not separated then return recover_cycle("reserved template protection failed: "..tostring(separate_err),outputs) end
   local before_by_slot={}
   local function bee_key(entry)
     local bee=entry.observed_bee or entry
