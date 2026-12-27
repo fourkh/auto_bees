@@ -32,10 +32,13 @@ Target environment: GTNH 1.7.10, OpenComputers, OpenOS 1.8.9, Lua 5.3, 4 MB comp
 ## Scanner invariants
 
 - Before a scan, observe the exact source slot and its physical stack count.
-- If the scanner accepts an entire identical bee stack, transfer the full observed count and verify it. Do not hard-code a count of one.
-- On completion, wait until the input has been consumed and the expected physical output count is present. Verify output slot counts and identity before routing the output back.
-- On timeout or error, recover every remaining physical item and verify the source/destination counts. A successful callback alone is not proof of a complete transfer.
-- Never assume that one output item represents the entire input stack. Compare physical counts.
+- Transfer the full observed bee stack to the scanner input; do not hard-code a count of one.
+- The EnderIO Item Conduit extracts only from the scanner output and pushes results into ordinary bee_storage. The driver waits for the scanner to be explicitly inactive and both input/output slots to be empty before submitting the next bee.
+- The conduit may remove the output between Lua polls, so the driver does not race it to read the output slot. Instead, it verifies the complete batch with one bee_storage snapshot after all offspring have passed through the scanner.
+- Storage preparation records unscanned source slots once, scans the pending bees sequentially, then takes one final snapshot. It must not rescan all 243 storage slots after every bee.
+- Breeder outputs that are not configured bee items are routed to overflow_storage.
+- The reserved template slot is checked after the batch. Any conduit output merged into that slot is separated back into ordinary storage; the original template count and identity are preserved.
+- On timeout or error, leave the item in its observed machine/storage location and report the incomplete batch. A successful transfer callback alone is not proof of a complete scan.
 
 ## Research / source references
 
