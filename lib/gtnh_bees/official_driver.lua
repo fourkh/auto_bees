@@ -408,7 +408,7 @@ function M.scan_generation(adapter, bee, limit, options)
   end
   local role = adapter.config.roles.scanner
   if not role.input_slot or not role.component_address then
-    return nil, "scanner needs explicit input_slot, output_slots, and official forestry_analyzer component_address"
+    return nil, "scanner needs GT blockmachine component_address, input_slot, and output_slots"
   end
 
   local scan_source = bee.inventory or "bee_storage"
@@ -426,7 +426,12 @@ function M.scan_generation(adapter, bee, limit, options)
   local moved, move_err = adapter:transfer_verified(bee.inventory or "bee_storage",bee.slot,"scanner",role.input_slot,1)
   if not moved then return nil, move_err end
 
-  for _=1,limit do
+  for poll=1,limit do
+    -- GTNH's scanner is a GregTech blockmachine. isMachineActive/progress are
+    -- advisory only: an analyzed physical output is the completion proof.
+    local active=adapter:invoke(role.component_address,"isMachineActive")
+    local progress=adapter:invoke(role.component_address,"getWorkProgress")
+    local maximum=adapter:invoke(role.component_address,"getWorkMaxProgress")
     local individual = adapter:invoke(role.component_address,"getIndividualOnDisplay")
     for _,slot in ipairs(role.output_slots) do
       local raw, raw_err = adapter:raw_stack("scanner",slot)
@@ -465,7 +470,15 @@ function M.scan_generation(adapter, bee, limit, options)
         end
       end
     end
-    adapter:wait_tick()
+    if poll==1 or poll%20==0 then
+      print("[Scanner] Waiting for analyzed output in slot(s) "..table.concat(role.output_slots,", ")
+        .." (active="..tostring(active)..", progress="..tostring(progress).."/"..tostring(maximum)..")")
+    end
+    if adapter.runtime and adapter.runtime.event and adapter.runtime.event.pull then
+      adapter.runtime.event.pull(0.1)
+    else
+      adapter:wait_tick()
+    end
   end
 
   local safe, location=restore_scan_input(adapter,bee,options)
