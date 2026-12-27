@@ -9,7 +9,7 @@ local COLLECTION_LIMIT = 4096
 
 M.component_methods = {
   genetics={"listAllSpecies", "getBeeBreedingData"},
-  scanner={"getIndividualOnDisplay"}
+  scanner={}
 }
 
 -- Temporary local predicate: this branch predates util.finite_integer.
