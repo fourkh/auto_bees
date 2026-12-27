@@ -759,7 +759,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   print("Imprint from template")
   local template_proven=type(template)=="table" and template.caste=="drone" and template.scanned==true
     and template.inventory=="bee_storage" and positive_integer(template.slot) and template.slot==reserved_slot
-    and template.size==1 and template.genome~=nil
+    and positive_integer(template.size) and template.genome~=nil
   if not template_proven then
     return nil,"imprint request lacks the verified singleton drone template in the reserved bee_storage slot"
   end
@@ -767,9 +767,9 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
     or not positive_integer(princess.slot) or princess.slot==reserved_slot or princess.size~=1 then
     return nil,"imprint request lacks an explicit eligible ordinary target princess for "..tostring(uid)
   end
-  if not donor or donor.caste~="drone" or donor.inventory~="bee_storage" or not positive_integer(donor.slot)
-    or donor.slot==reserved_slot or not Inventory.genome_equal(donor,template) then
-    return {operation="imprint",safe=true,complete=false,scanned=false,uid=uid,template_retained=true,location="bee_storage",error="imprint needs an ordinary template-equivalent drone and target princess; reserved slot was not moved"}
+  if not donor or donor.caste~="drone" or donor.inventory~="bee_storage" or donor.slot~=reserved_slot
+    or not positive_integer(donor.size) or not Inventory.genome_equal(donor,template) then
+    return {operation="imprint",safe=true,complete=false,scanned=false,uid=uid,template_retained=true,location="bee_storage",error="imprint requires one verified drone from the reserved template stack"}
   end
   local result,cycle_err=machine_cycle(adapter,princess,donor,limit)
   if not result then return nil,cycle_err end
@@ -778,11 +778,23 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   for _,bee in ipairs(result.outputs or {}) do if bee.caste=="princess" then princess_outputs[#princess_outputs+1]=bee end end
   local target=princess_outputs[1]
   if target then result.retained_princess=util.copy(target) end
-  local matched=#princess_outputs==1 and target.scanned==true and Inventory.genome_equal(target,template)
-  result.scanned=matched
+  local target_traits=target and target.scanned==true and Inventory.selected_traits_equal(target,template)
+  local snapshot=adapter:snapshot_storage()
+  local matching_drone_count=0
+  if target_traits and type(snapshot)=="table" then
+    for _,bee in ipairs(snapshot.bees or {}) do
+      if bee.caste=="drone" and bee.slot~=reserved_slot and Inventory.selected_traits_equal(bee,target) then
+        matching_drone_count=matching_drone_count+(bee.size or 1)
+      end
+    end
+  end
+  local matched=#princess_outputs==1 and target_traits==true and matching_drone_count>=2
+  result.scanned=target_traits==true
   result.complete=result.complete==true and matched
   if not result.complete and not result.error then
-    result.error=#princess_outputs==1 and "target princess lineage did not match the reserved template genome after scanning" or "imprint output did not identify exactly one target princess lineage"
+    if #princess_outputs~=1 then result.error="imprint output did not identify exactly one princess lineage"
+    elseif not target_traits then result.error="princess active/inactive selected traits do not yet match the template"
+    else result.error="fewer than two ordinary drones match the princess active/inactive selected traits" end
   end
   return result
 end
