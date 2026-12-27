@@ -517,6 +517,10 @@ local function machine_cycle(adapter, princess, drone, limit)
   local is_template_donor=drone.inventory=="bee_storage" and drone.slot==storage_role.reserved_slot
   local second,second_err=adapter:transfer_verified(drone.inventory,drone.slot,"breeder",role.drone_slot,1,is_template_donor)
   if not second then return recover_cycle(second_err) end
+  -- Baseline after consuming the parents: output differences can then be
+  -- identified even when the Item Conduit extracts scanner output instantly.
+  local baseline,baseline_err=adapter:snapshot_storage()
+  if not baseline then return recover_cycle("pre-cycle bee_storage snapshot failed: "..tostring(baseline_err)) end
   local ready,terminal_counts=false,nil
   local previous_signature,stable=nil,0
   for _=1,limit do
@@ -551,6 +555,7 @@ local function machine_cycle(adapter, princess, drone, limit)
   if not ready then return recover_cycle("breeder limit reached before a stable terminal state with consumed inputs and physical outputs") end
 
   local outputs={}
+  local expected_bees=0
   for _,slot in ipairs(role.output_slots) do
     local raw,read_err=adapter:raw_stack("breeder",slot)
     if read_err then return recover_cycle(read_err,outputs) end
@@ -561,7 +566,7 @@ local function machine_cycle(adapter, princess, drone, limit)
       if transport then
         local scanned=M.scan_generation(adapter,transport,adapter.config.limits.scanning,{})
         if type(scanned)~="table" or scanned.safe~=true or scanned.complete~=true or scanned.scanned~=true then
-          local reason=(type(scanned)=="table" and scanned.error) or "scanner output returned no completed analysis"
+          local reason=(type(scanned)=="table" and scanned.error) or "scanner did not finish and Item Conduit did not drain"
           local recovered=recover_cycle(reason,outputs)
           if type(scanned)=="table" and scanned.safe==false then
             recovered.safe=false
@@ -569,7 +574,7 @@ local function machine_cycle(adapter, princess, drone, limit)
           end
           return recovered
         end
-        outputs[#outputs+1]=scanned.bee
+        expected_bees=expected_bees+count
       else
         local destination,overflow_err=adapter:move_to_overflow("breeder",slot,count)
         if not destination then
@@ -602,48 +607,59 @@ local function machine_cycle(adapter, princess, drone, limit)
     end
     if observation<stable_required then adapter:wait_tick() end
   end
-  -- One storage snapshot after the complete offspring batch has passed
-  -- through the scanner and the Item Conduit has emptied its output.
+  -- One post-batch snapshot. Compare physical bee counts with the baseline
+  -- taken after the parents left storage, so fast conduit extraction is safe.
   local snapshot,snapshot_err=adapter:snapshot_storage()
   if not snapshot then return recover_cycle("post-scan bee_storage snapshot failed: "..tostring(snapshot_err),outputs) end
-  local climate_counts,climate_slots={},{}
-  local storage_role=adapter.config.roles.bee_storage
-  for _,output in ipairs(outputs) do
-    local matched
-    for _,stored in ipairs(snapshot.bees or {}) do
-      if stored.slot~=storage_role.reserved_slot then
-        local candidate=stored.observed_bee or stored
-        if Inventory.stack_compatible(candidate,output) and (candidate.size or 0)>=(output.size or 1) then
-          matched=stored
-          break
-        end
-      end
-    end
-    if not matched then
-      return recover_cycle("scanned offspring was not found in bee_storage after Item Conduit transfer",outputs)
-    end
-    output.inventory="bee_storage"
-    output.slot=matched.slot
-    if matched.climate_blocked then
-      climate_counts[matched.slot]=(climate_counts[matched.slot] or 0)+(output.size or 1)
-      climate_slots[matched.slot]=true
+  local before_by_slot,before_total={},{}
+  local function bee_key(entry)
+    local bee=entry.observed_bee or entry
+    if type(bee)~="table" or type(bee.genome)~="table" then return nil end
+    return util.canonical({caste=bee.caste,active=bee.active,inactive=bee.inactive,genome=bee.genome})
+  end
+  for _,entry in ipairs(baseline.bees or {}) do
+    local key=bee_key(entry)
+    if key then
+      local count=entry.size or (entry.observed_bee and entry.observed_bee.size) or 0
+      before_total[key]=(before_total[key] or 0)+count
+      local slot_key=key.."\0"..tostring(entry.slot)
+      before_by_slot[slot_key]=(before_by_slot[slot_key] or 0)+count
     end
   end
-  for slot,count in pairs(climate_counts) do
-    local destination,overflow_err=adapter:move_to_overflow("bee_storage",slot,count)
-    if not destination then
-      return recover_cycle("climate-incompatible offspring could not be routed to overflow_storage: "..tostring(overflow_err),outputs)
-    end
-    for _,output in ipairs(outputs) do
-      if output.slot==slot then
-        output.inventory="overflow_storage"
-        output.slot=destination
-        output.climate_blocked=true
+  local observed_bees=0
+  for _,entry in ipairs(snapshot.bees or {}) do
+    local key=bee_key(entry)
+    if key then
+      local bee=entry.observed_bee or entry
+      local slot_key=key.."\0"..tostring(entry.slot)
+      local current=bee.size or entry.size or 0
+      local previous=before_by_slot[slot_key] or 0
+      local added=math.max(0,current-previous)
+      if added>0 then
+        local output=util.copy(bee)
+        output.size=added
+        output.inventory="bee_storage"
+        output.slot=entry.slot
+        observed_bees=observed_bees+added
+        if entry.climate_blocked then
+          local destination,overflow_err=adapter:move_to_overflow("bee_storage",entry.slot,added)
+          if not destination then
+            return recover_cycle("climate-incompatible offspring could not be routed to overflow_storage: "..tostring(overflow_err),outputs)
+          end
+          output.inventory="overflow_storage"
+          output.slot=destination
+          output.climate_blocked=true
+          for index=#(snapshot.bees or {}),1,-1 do
+            if snapshot.bees[index].slot==entry.slot then table.remove(snapshot.bees,index) end
+          end
+        end
+        outputs[#outputs+1]=output
       end
     end
-    for index=#(snapshot.bees or {}),1,-1 do
-      if snapshot.bees[index].slot==slot then table.remove(snapshot.bees,index) end
-    end
+  end
+  if observed_bees~=expected_bees then
+    return recover_cycle("post-scan snapshot found "..observed_bees.." new bee(s), expected "..expected_bees
+      .."; verify Item Conduit output routing",outputs)
   end
   print("[Hive] Cycle finished: " .. tostring(#outputs) .. " output(s)")
   for _,bee in ipairs(outputs) do
