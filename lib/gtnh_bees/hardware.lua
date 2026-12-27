@@ -426,7 +426,12 @@ function Adapter:transfer_verified(source_name, source_slot, destination_name, d
     and destination_name == "breeder"
     and destination_slot == (self.config.roles.breeder and self.config.roles.breeder.drone_slot)
     and requested == 1
-  if (reserved(source, source_slot) and not template_donor_transfer)
+  local template_excess_transfer = allow_template_donor == "reserved_excess"
+    and source_name == "bee_storage"
+    and reserved(source, source_slot)
+    and destination_name == "bee_storage"
+    and not reserved(destination, destination_slot)
+  if (reserved(source, source_slot) and not template_donor_transfer and not template_excess_transfer)
     or reserved(destination, destination_slot) then
     return nil, "transfer involving the reserved bee-storage template slot is forbidden"
   end
@@ -536,6 +541,63 @@ end
 
 function Adapter:snapshot_storage()
   return storage_snapshot(self)
+end
+
+function Adapter:separate_template_excess(expected_count, template, snapshot)
+  if not util.finite_integer(expected_count,1) or type(template)~="table" then
+    return nil,"reserved template baseline is invalid"
+  end
+  local role=self.config.roles.bee_storage
+  local raw,read_err=self:raw_stack("bee_storage",role.reserved_slot)
+  if read_err then return nil,read_err end
+  if not raw then return nil,"reserved template slot became empty" end
+  local current,decode_err=self:decode(raw,{role="bee_storage",slot=role.reserved_slot})
+  if not current then return nil,"reserved template cannot be decoded: "..tostring(decode_err) end
+  if not Inventory.stack_compatible(current,template) then
+    return nil,"reserved template identity changed while Item Conduit was returning scanned bees"
+  end
+  local count,count_err=physical_count(raw)
+  if not count then return nil,count_err end
+  if count<expected_count then
+    return nil,"reserved template stack lost items during scanner output routing"
+  end
+  local excess=count-expected_count
+  if excess==0 then return true end
+
+  local size,size_err=self:invoke(role.address,"getInventorySize",role.side)
+  if not util.finite_integer(size,1) then return nil,"cannot inspect bee_storage for template excess: "..tostring(size_err) end
+  local destination
+  for slot=1,size do
+    if slot~=role.reserved_slot then
+      local occupied,occupied_err=self:raw_stack("bee_storage",slot)
+      if occupied_err then return nil,occupied_err end
+      if not occupied then destination=slot;break end
+    end
+  end
+  if not destination then return nil,"no ordinary bee_storage slot is free to separate output from reserved template stack" end
+  local moved,move_err=self:transfer_verified("bee_storage",role.reserved_slot,"bee_storage",destination,excess,"reserved_excess")
+  if moved~=excess then return nil,move_err or "could not separate scanner output from reserved template stack" end
+
+  local stored,stored_err=self:raw_stack("bee_storage",destination)
+  if stored_err then return nil,stored_err end
+  if not stored or physical_count(stored)~=excess then
+    return nil,"separated template-identical output did not arrive in its ordinary storage slot"
+  end
+  local output=util.copy(current)
+  output.size=excess
+  output.inventory="bee_storage"
+  output.slot=destination
+  self:remember("bee_storage",destination,stored,output)
+  if type(snapshot)=="table" then
+    for _,entry in ipairs(snapshot.bees or {}) do
+      if entry.slot==role.reserved_slot then entry.size=expected_count end
+    end
+    local bee,bee_err=Inventory.bee(output,{inventory="bee_storage",slot=destination})
+    if not bee then return nil,bee_err end
+    snapshot.bees[#snapshot.bees+1]=bee
+  end
+  print("[Scanner] Separated "..excess.." template-identical output bee(s) from reserved slot")
+  return true,destination
 end
 
 local function return_options(options)
@@ -727,6 +789,7 @@ function Adapter:prepare_storage()
   -- Scanning no longer triggers a complete 243-slot rescan after every bee.
   local pending = {}
   local initial_bee_count = 0
+  local reserved_template,reserved_template_count
   for slot=1,size do
     local raw,err=self:raw_stack("bee_storage",slot)
     if err then return nil,err end
@@ -739,6 +802,8 @@ function Adapter:prepare_storage()
         local count,count_err=physical_count(raw)
         if not count then return nil,"reserved template slot: "..count_err end
         initial_bee_count=initial_bee_count+count
+        reserved_template=decoded
+        reserved_template_count=count
       elseif not (decoded and decoded.scanned==true) then
         local transport,identify_err=self.driver.identify_stack(raw,{role="bee_storage",slot=slot},self)
         if not transport then
@@ -791,6 +856,10 @@ function Adapter:prepare_storage()
   end
   if final_bee_count~=initial_bee_count then
     return nil,"storage scan batch changed physical bee count from "..initial_bee_count.." to "..final_bee_count
+  end
+  if reserved_template and reserved_template_count then
+    local separated,separate_err=self:separate_template_excess(reserved_template_count,reserved_template,final_snapshot)
+    if not separated then return nil,"reserved template protection failed: "..tostring(separate_err) end
   end
   return true,nil,final_snapshot
 end
