@@ -207,6 +207,7 @@ end
 
 function Operations:optional_imprint(uid,target_explicit)
   local current
+  local approved_low_stock=false
   -- Reuse the verified snapshot from the operation that selected this target.
   local snapshot=self.adapter._last_snapshot
   for generation=1,self.limits.imprint do
@@ -217,7 +218,7 @@ function Operations:optional_imprint(uid,target_explicit)
     end
     local template,template_err=Inventory.template(snapshot)
     if not template then return nil,template_err,true end
-    local reserve_minimum=self.archive_size
+    local reserve_minimum=approved_low_stock and 1 or self.archive_size
     if current then
       local lineage_err
       current,lineage_err=retained_princess(snapshot,current)
@@ -261,6 +262,7 @@ function Operations:optional_imprint(uid,target_explicit)
         -- After explicit approval, relax the archive reserve to one drone:
         -- keep a recovery path for later generations without enforcing the
         -- normal 16/32-drone stock target.
+        approved_low_stock=true
         reserve_minimum=1
       end
     end
