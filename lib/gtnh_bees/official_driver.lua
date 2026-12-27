@@ -761,7 +761,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
     and template.inventory=="bee_storage" and positive_integer(template.slot) and template.slot==reserved_slot
     and positive_integer(template.size) and template.genome~=nil
   if not template_proven then
-    return nil,"imprint request lacks the verified singleton drone template in the reserved bee_storage slot"
+    return nil,"imprint request lacks the verified reserved drone stack"
   end
   if type(uid)~="string" or not princess or princess.caste~="princess" or princess.inventory~="bee_storage"
     or not positive_integer(princess.slot) or princess.slot==reserved_slot or princess.size~=1 then
@@ -773,7 +773,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   end
   local result,cycle_err=machine_cycle(adapter,princess,donor,limit)
   if not result then return nil,cycle_err end
-  result.operation,result.uid,result.template_retained="imprint",uid,true
+  result.operation,result.uid="imprint",uid
   local princess_outputs={}
   for _,bee in ipairs(result.outputs or {}) do if bee.caste=="princess" then princess_outputs[#princess_outputs+1]=bee end end
   local target=princess_outputs[1]
@@ -781,6 +781,14 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   local target_traits=target and target.scanned==true and Inventory.selected_traits_equal(target,template)
   local snapshot=adapter:snapshot_storage()
   local matching_drone_count=0
+  local remaining_template=false
+  if type(snapshot)=="table" then
+    for _,bee in ipairs(snapshot.bees or {}) do
+      if bee.slot==reserved_slot and bee.caste=="drone" and bee.scanned==true
+        and Inventory.genome_equal(bee,template) and bee.size>0 then remaining_template=true;break end
+    end
+  end
+  result.template_retained=remaining_template
   if target_traits and type(snapshot)=="table" then
     for _,bee in ipairs(snapshot.bees or {}) do
       if bee.caste=="drone" and bee.slot~=reserved_slot and Inventory.selected_traits_equal(bee,target) then
