@@ -808,8 +808,9 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   local target=princess_outputs[1]
   if target then result.retained_princess=util.copy(target) end
   local desired_inactive=template.active
-  if desired_inactive==uid then desired_inactive=uid end
-  local target_species=target and target.active==uid and target.inactive==desired_inactive
+  local target_species=target and (
+    (target.active==uid and target.inactive==desired_inactive)
+    or (target.active==desired_inactive and target.inactive==uid))
   local target_traits=target and target.inventory=="bee_storage" and target.scanned==true
     and target_species==true and Inventory.imprint_traits_equal(target,template)
   local snapshot=result.snapshot
@@ -832,7 +833,9 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   result.template_retained=remaining_template
   if target_traits and type(snapshot)=="table" then
     for _,bee in ipairs(snapshot.bees or {}) do
-      if bee.caste=="drone" and bee.slot~=reserved_slot and bee.active==uid and bee.inactive==desired_inactive
+      if bee.caste=="drone" and bee.slot~=reserved_slot
+        and ((bee.active==uid and bee.inactive==desired_inactive)
+          or (bee.active==desired_inactive and bee.inactive==uid))
         and Inventory.imprint_traits_equal(bee,target) then
         matching_drone_count=matching_drone_count+(bee.size or 1)
       end
