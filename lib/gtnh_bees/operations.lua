@@ -194,8 +194,12 @@ function Operations:optional_imprint(uid)
     local after,after_err=self:reconcile(false)
     if not after then return nil,after_err,false end
     local retained,retained_err=Inventory.template(after)
-    if not retained then return nil,"reserved template was not retained: "..retained_err,false end
-    if retained.active~=template.active or retained.inactive~=template.inactive or not Inventory.genome_equal(retained,template) or safe.template_retained~=true then
+    if not retained then
+      if safe.complete and safe.scanned then return {uid=uid,generations=generation,safe=true},nil,true end
+      return nil,"reserved template stack was exhausted after "..generation.." generation(s): "..tostring(safe.error or retained_err),true
+    end
+    if retained.active~=template.active or retained.inactive~=template.inactive
+      or not Inventory.genome_equal(retained,template) or safe.template_retained~=true then
       return nil,"reserved template identity changed; imprint stopped",false
     end
     if safe.complete and safe.scanned then return {uid=uid,generations=generation,safe=true},nil,true end
