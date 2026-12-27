@@ -358,3 +358,4 @@ if not ok then
 elseif result == nil then
   print("Update was not applied: " .. tostring(failure))
 end
+return result, failure
