@@ -72,22 +72,14 @@ function Operations:reconcile(scan)
   if not util.finite_integer(snapshot.size,1)or not util.finite_integer(snapshot.reserved_slot,1,snapshot.size)then return nil,"bee-storage inventory returned a non-finite size or reserved slot"end
   self.safety_state="known_safe"
   if not scan then return snapshot end
-  for _=1,snapshot.size do
-    local selected
-    for _,bee in ipairs(snapshot.bees) do if bee.slot~=snapshot.reserved_slot and not bee.scanned then selected=bee;break end end
-    if not selected then return snapshot end
-    self.safety_state="unknown"
-    local scanned,scan_err=self.adapter:scan_bee(selected)
-    if not scanned then return nil,"scanning "..selected.active.." from bee_storage slot "..selected.slot.." failed; run stopped safely: "..tostring(scan_err) end
-    local safe,safe_err=result(scanned,"scanning")
-    if not safe then return nil,safe_err end
-    if not safe.complete then return nil,"scanning did not complete: "..tostring(safe.error or "finite scanner budget reached") end
-    if safe.identity.caste~=selected.caste or safe.identity.active~=selected.active or safe.identity.inactive~=selected.inactive then return nil,"scanner output identity does not match its input; output location: "..safe.location end
-    snapshot,err=self.adapter:snapshot_storage()
-    if not snapshot then return nil,"post-scan reconciliation failed: "..tostring(err) end
-    self.safety_state="known_safe"
+  if scan then
+    for _,bee in ipairs(snapshot.bees or {}) do
+      if bee.slot~=snapshot.reserved_slot and not bee.scanned and not bee.unavailable then
+        return nil,"storage batch finished but bee_storage slot "..tostring(bee.slot).." is still unscanned"
+      end
+    end
   end
-  return nil,"scanning did not converge within the physical storage-slot bound"
+  return snapshot
 end
 
 function Operations:catalog() return Catalog.discover(self.adapter) end
