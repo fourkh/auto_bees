@@ -101,7 +101,9 @@ local function http_get(url, headers)
     return nil, message, code
   end
 
-  if type(request.finishConnect) == "function" then
+  -- OpenComputers may expose Java proxy methods as callable userdata,
+  -- so checking type(...) == "function" can incorrectly skip the handshake.
+  if request.finishConnect then
     local started = computer.uptime()
     while true do
       local ok, connected, connect_err = pcall(request.finishConnect)
