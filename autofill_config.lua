@@ -162,9 +162,14 @@ if type(old_scanner.component_address)=="string" then
     if ok and is_gt_machine(proxy) then scannerMachineAddr=old_scanner.component_address end
 end
 if not scannerMachineAddr then
+    local candidates={}
     for addr in component.list() do
         local ok,proxy=pcall(component.proxy,addr)
-        if ok and is_gt_machine(proxy) then scannerMachineAddr=addr;break end
+        if ok and is_gt_machine(proxy) then candidates[#candidates+1]=addr end
+    end
+    if #candidates==1 then scannerMachineAddr=candidates[1] end
+    if #candidates>1 then
+        error("Multiple GT blockmachine components found; set roles.scanner.component_address to the scanner's exact component address before running autofill.")
     end
 end
 if not scannerMachineAddr then
