@@ -726,6 +726,7 @@ function Adapter:prepare_storage()
   -- Read the chest once and remember the physical slots that need analysis.
   -- Scanning no longer triggers a complete 243-slot rescan after every bee.
   local pending = {}
+  local initial_bee_count = 0
   for slot=1,size do
     local raw,err=self:raw_stack("bee_storage",slot)
     if err then return nil,err end
@@ -735,6 +736,9 @@ function Adapter:prepare_storage()
         if not decoded then
           return nil,"reserved template cannot be verified in place: "..tostring(decode_err)
         end
+        local count,count_err=physical_count(raw)
+        if not count then return nil,"reserved template slot: "..count_err end
+        initial_bee_count=initial_bee_count+count
       elseif not (decoded and decoded.scanned==true) then
         local transport,identify_err=self.driver.identify_stack(raw,{role="bee_storage",slot=slot},self)
         if not transport then
@@ -745,7 +749,12 @@ function Adapter:prepare_storage()
           end
         else
           pending[#pending+1]={slot=slot,size=transport.size,caste=transport.caste}
+          initial_bee_count=initial_bee_count+(transport.size or 1)
         end
+      elseif decoded and decoded.scanned==true then
+        local count,count_err=physical_count(raw)
+        if not count then return nil,"bee_storage slot "..slot..": "..count_err end
+        initial_bee_count=initial_bee_count+count
       end
     end
   end
@@ -773,7 +782,17 @@ function Adapter:prepare_storage()
       end
     end
   end
-  return true
+  if #pending==0 then return true end
+  local final_snapshot,final_err=storage_snapshot(self)
+  if not final_snapshot then return nil,"post-scan storage verification failed: "..tostring(final_err) end
+  local final_bee_count=0
+  for _,entry in ipairs(final_snapshot.bees or {}) do
+    final_bee_count=final_bee_count+(entry.size or (entry.observed_bee and entry.observed_bee.size) or 0)
+  end
+  if final_bee_count~=initial_bee_count then
+    return nil,"storage scan batch changed physical bee count from "..initial_bee_count.." to "..final_bee_count
+  end
+  return true,nil,final_snapshot
 end
 
 local function active_genome(bee)
