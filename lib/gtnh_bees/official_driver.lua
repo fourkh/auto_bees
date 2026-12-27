@@ -603,6 +603,10 @@ local function machine_cycle(adapter, princess, drone, limit)
   -- taken after the parents left storage, so fast conduit extraction is safe.
   local snapshot,snapshot_err=adapter:snapshot_storage()
   if not snapshot then return recover_cycle("post-scan bee_storage snapshot failed: "..tostring(snapshot_err),outputs) end
+  local baseline_template,template_err=Inventory.template(baseline)
+  if not baseline_template then return recover_cycle("pre-cycle reserved template is unavailable: "..tostring(template_err),outputs) end
+  local separated,separate_err=adapter:separate_template_excess(baseline_template.size,baseline_template,snapshot)
+  if not separated then return recover_cycle("reserved template protection failed: "..tostring(separate_err),outputs) end
   local before_by_slot={}
   local function bee_key(entry)
     local bee=entry.observed_bee or entry
