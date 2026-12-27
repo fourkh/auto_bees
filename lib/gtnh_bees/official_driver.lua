@@ -807,10 +807,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   for _,bee in ipairs(result.outputs or {}) do if bee.caste=="princess" then princess_outputs[#princess_outputs+1]=bee end end
   local target=princess_outputs[1]
   if target then result.retained_princess=util.copy(target) end
-  local desired_inactive=template.active
-  local target_species=target and (
-    (target.active==uid and target.inactive==desired_inactive)
-    or (target.active==desired_inactive and target.inactive==uid))
+  local target_species=target and target.active==uid and target.inactive==uid
   local target_traits=target and target.inventory=="bee_storage" and target.scanned==true
     and target_species==true and Inventory.imprint_traits_equal(target,template)
   local snapshot=result.snapshot
@@ -834,8 +831,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   if target_traits and type(snapshot)=="table" then
     for _,bee in ipairs(snapshot.bees or {}) do
       if bee.caste=="drone" and bee.slot~=reserved_slot
-        and ((bee.active==uid and bee.inactive==desired_inactive)
-          or (bee.active==desired_inactive and bee.inactive==uid))
+        and bee.active==uid and bee.inactive==uid
         and Inventory.imprint_traits_equal(bee,target) then
         matching_drone_count=matching_drone_count+(bee.size or 1)
       end
@@ -843,10 +839,18 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   end
   local matched=#princess_outputs==1 and target_traits==true and matching_drone_count>=2
   result.scanned=target_traits==true
+  result.imprint_evidence={princess_active=target and target.active or nil,
+    princess_inactive=target and target.inactive or nil,
+    pure_target_species=target_species==true,
+    selected_traits_match=target and Inventory.imprint_traits_equal(target,template) or false,
+    matching_pure_drones=matching_drone_count}
   result.complete=result.complete==true and matched
   if not result.complete and not result.error then
     if #princess_outputs~=1 then result.error="imprint output did not identify exactly one princess lineage"
-    elseif not target_traits then result.error="princess has not yet reached the target active/inactive species pair and six independent selected traits"
+    elseif not target then result.error="imprint output did not contain a princess"
+    elseif not target_species then result.error="princess is not pure target species "..uid.."/"..uid
+    elseif not Inventory.imprint_traits_equal(target,template) then result.error="princess selected traits do not yet match the template"
+    elseif not target_traits then result.error="princess is not a scanned bee_storage result"
     else result.error="fewer than two ordinary drones match the princess active/inactive selected traits" end
   end
   return result
