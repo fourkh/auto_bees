@@ -42,6 +42,20 @@ function Inventory.selected_traits_equal(a,b)
   return true
 end
 
+local imprint_trait_fields={"lifespan","speed","temperatureTolerance","nocturnal","tolerantFlyer","caveDwelling"}
+
+function Inventory.imprint_traits_equal(a,b)
+  if type(a)~="table" or type(b)~="table" or type(a.genome)~="table" or type(b.genome)~="table" then return false end
+  for _,allele_name in ipairs({"active","inactive"}) do
+    local left,right=a.genome[allele_name],b.genome[allele_name]
+    if type(left)~="table" or type(right)~="table" then return false end
+    for _,field in ipairs(imprint_trait_fields) do
+      if left[field]==nil or right[field]==nil or not util.deep_equal(left[field],right[field]) then return false end
+    end
+  end
+  return true
+end
+
 function Inventory.is_pure_drone(bee) return bee.caste == "drone" and bee.active == bee.inactive end
 function Inventory.genome_equal(a,b) return a.genome ~= nil and b.genome ~= nil and util.deep_equal(a.genome,b.genome) end
 function Inventory.stack_compatible(a,b)
