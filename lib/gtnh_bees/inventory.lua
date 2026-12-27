@@ -69,9 +69,9 @@ function Inventory.spendable_drone(snapshot, uid, archive_minimum)
   local pure_count,count_err=Inventory.pure_drone_count(snapshot,uid)
   if not pure_count then return nil,count_err end
   for _,drone in ipairs(drones)do
-    if not Inventory.is_pure_drone(drone)or pure_count~=archive_minimum then return drone end
+    if not Inventory.is_pure_drone(drone)or pure_count>archive_minimum then return drone end
   end
-  return nil,"pure-drone archive for "..uid.." is at its protected minimum with no surplus"
+  return nil,"pure-drone archive for "..uid.." is at or below its protected minimum with no surplus"
 end
 
 function Inventory.roles(snapshot)
