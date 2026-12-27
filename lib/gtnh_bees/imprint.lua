@@ -41,6 +41,7 @@ end
 
 local function better(a,b)
   if not b then return true end
+  if a.joint~=b.joint then return a.joint>b.joint end
   if a.species~=b.species then return a.species>b.species end
   if a.product~=b.product then return a.product>b.product end
   if a.minimum~=b.minimum then return a.minimum>b.minimum end
