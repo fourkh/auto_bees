@@ -448,7 +448,7 @@ function M.scan_generation(adapter, bee, limit, options)
       end
       if raw then output_empty=false end
     end
-    if not input_raw and output_empty and active~=true then
+    if not input_raw and output_empty and active==false then
       return {operation="scanning",safe=true,complete=true,
         identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},
         location="bee_storage",scanned=true}
