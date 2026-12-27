@@ -2,8 +2,11 @@ local util = require("gtnh_bees.util")
 
 local M = {}
 
+-- Forestry has no independent DIURNAL chromosome: day/night preference belongs
+-- to the species allele. The species-pair probability therefore covers diurnal;
+-- these are the six independent selected trait chromosomes.
 local traits = {
-  "lifespan", "speed", "temperatureTolerance", "diurnal",
+  "lifespan", "speed", "temperatureTolerance",
   "nocturnal", "tolerantFlyer", "caveDwelling"
 }
 
@@ -70,7 +73,7 @@ function M.rank(snapshot,princess,template,target_uid)
         if probability<minimum then minimum=probability end
         total=total+probability
       end
-      local item={bee=bee,species=species,product=product,minimum=minimum,total=total,count=bee.size,traits=per_trait}
+      local item={bee=bee,species=species,product=product,joint=species*product,minimum=minimum,total=total,count=bee.size,traits=per_trait}
       ranked[#ranked+1]=item
       if better(item,best)then best=item end
     end
