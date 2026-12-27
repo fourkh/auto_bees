@@ -257,6 +257,18 @@ local function main(argv)
       return nil, "failed " .. item.repo_path .. ": " .. tostring(err) .. hint
     end
 
+    content = content:gsub("\r\n", "\n")
+    local old = io.open(item.local_path, "rb")
+    local unchanged = false
+    if old then
+      local old_data = old:read("*a")
+      old:close()
+      unchanged = old_data == content
+    end
+    if unchanged then
+      item.skip = true
+      print("unchanged")
+    else
     local temp = item.local_path .. ".new"
     local handle, open_err = io.open(temp, "wb")
     if not handle then
@@ -265,7 +277,7 @@ local function main(argv)
     end
     local write_ok, write_err = handle:write(content)
     local close_ok, close_err = handle:close()
-    if not write_ok or close_ok == nil or close_ok == false then
+    if not write_ok or close_ok == false then
       pcall(fs.remove, temp)
       cleanup_staged()
       return nil, "cannot write " .. temp .. ": " .. tostring(write_err or close_err)
@@ -274,6 +286,7 @@ local function main(argv)
     item.temp = temp
     staged[#staged + 1] = item
     print(string.format("OK (%d bytes)", #content))
+    end
   end
 
   -- 2. Заменяем файлы с сохранением .old для отката при ошибке.
