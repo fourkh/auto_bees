@@ -540,7 +540,9 @@ local function storage_snapshot(self, blocked_storage_slot, protect_non_bees)
 end
 
 function Adapter:snapshot_storage()
-  return storage_snapshot(self)
+  local snapshot,err=storage_snapshot(self)
+  if snapshot then self._last_snapshot=snapshot end
+  return snapshot,err
 end
 
 function Adapter:separate_template_excess(expected_count, template, snapshot)
@@ -861,6 +863,7 @@ function Adapter:prepare_storage()
     local separated,separate_err=self:separate_template_excess(reserved_template_count,reserved_template,final_snapshot)
     if not separated then return nil,"reserved template protection failed: "..tostring(separate_err) end
   end
+  self._last_snapshot=final_snapshot
   return true,nil,final_snapshot
 end
 
