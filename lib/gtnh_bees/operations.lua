@@ -250,6 +250,9 @@ function Operations:optional_imprint(uid)
       generation,self.limits.imprint,tostring(current.active),tostring(current.inactive)))
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
     if not donor then return nil,"imprint donor selection failed after "..(generation-1).." generation(s): "..tostring(donor_score),true end
+    if donor_score.total<=0 then
+      return nil,"imprint stopped: no eligible target-species drone can transmit any of the six template trait pairs to the current princess; breeding cannot improve the selected genome",true
+    end
     self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected matching loci %.2f/6; weakest locus %.2f%%; all-six probability %.4f%%",
       donor.slot,uid,donor_score.species*100,donor_score.total,donor_score.minimum*100,donor_score.joint*100))
     local catalog,catalog_err=self:catalog()
