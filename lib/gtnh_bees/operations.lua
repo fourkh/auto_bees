@@ -10,8 +10,8 @@ local default_limits = {progress=512, archive=256, conversion=128, conversion_ge
 function Operations.new(adapter, options)
   options = options or {}
   assert(options.limits==nil or type(options.limits)=="table","operation limits must be a table of finite positive integers")
-  local archive_size=options.archive_size or 32
-  assert(util.finite_integer(archive_size,32),"archive_size must be a finite integer of at least 32")
+  local archive_size=options.archive_size or 16
+  assert(util.finite_integer(archive_size,1),"archive_size must be a finite positive integer")
   local limits=util.merge(default_limits,options.limits)
   for name,value in pairs(limits)do assert(util.finite_integer(value,1),"limit '"..tostring(name).."' must be a finite positive integer")end
   return setmetatable({adapter=assert(adapter),archive_size=archive_size,limits=limits,pause=options.pause or function()end,notify=options.notify or function()end,safety_state="not_started"},Operations)
