@@ -517,7 +517,7 @@ local function storage_snapshot(self, blocked_storage_slot, protect_non_bees)
           local maximum = tonumber(decoded.maxSize) or count
           snapshot.bees[#snapshot.bees + 1] = {
             slot=slot, size=count, maxSize=maximum, unavailable=true,
-            climate_blocked=true, scanned=true
+            climate_blocked=true, scanned=true, observed_bee=bee
           }
         else
           snapshot.bees[#snapshot.bees + 1] = bee
@@ -723,57 +723,57 @@ function Adapter:prepare_storage()
   local size, size_err = self:invoke(role.address, "getInventorySize", role.side)
   if not integer(size) then return nil, "cannot observe bee_storage size: " .. tostring(size_err) end
 
-  local function pending_state()
-    local pending,selected=0,nil
-    for slot=1,size do
-            local raw,err=self:raw_stack("bee_storage",slot)
-      if err then return nil,nil,err end
-      if raw then
-        local decoded,decode_err=self:decode(raw,{role="bee_storage",slot=slot})
-        if slot==role.reserved_slot then
-          if not decoded then return nil,nil,"reserved template cannot be verified in place: "..tostring(decode_err) end
-        elseif decoded and not decoded.scanned then
-          local count,count_err=physical_count(raw)
-          if not count then return nil,nil,"bee_storage slot "..slot..": "..count_err end
-          pending=pending+count
-          if not util.finite_integer(pending,0)then return nil,nil,"pending storage analysis count is not a finite integer"end
-          if not selected then
-            local bee,bee_err=Inventory.bee(decoded,{inventory="bee_storage",slot=slot})
-            if not bee then return nil,nil,"bee_storage slot "..slot..": "..bee_err end
-            selected=bee
+  -- Read the chest once and remember the physical slots that need analysis.
+  -- Scanning no longer triggers a complete 243-slot rescan after every bee.
+  local pending = {}
+  for slot=1,size do
+    local raw,err=self:raw_stack("bee_storage",slot)
+    if err then return nil,err end
+    if raw then
+      local decoded,decode_err=self:decode(raw,{role="bee_storage",slot=slot})
+      if slot==role.reserved_slot then
+        if not decoded then
+          return nil,"reserved template cannot be verified in place: "..tostring(decode_err)
+        end
+      elseif not (decoded and decoded.scanned==true) then
+        local transport,identify_err=self.driver.identify_stack(raw,{role="bee_storage",slot=slot},self)
+        if not transport then
+          if decode_err=="not a bee" then
+            -- Non-bee items are left untouched in the storage chest.
+          else
+            return nil,"bee_storage slot "..slot..": "..tostring(identify_err or decode_err)
           end
-        elseif not decoded and decode_err~="not a bee" then
-          if type(self.driver.identify_stack)~="function" then return nil,nil,"bee_storage slot "..slot..": "..tostring(decode_err) end
-          local transport,identify_err=self.driver.identify_stack(raw,{role="bee_storage",slot=slot},self)
-          if not transport then return nil,nil,"bee_storage slot "..slot..": "..tostring(identify_err or decode_err) end
-          local count,count_err=physical_count(raw)
-          if not count then return nil,nil,"bee_storage slot "..slot..": "..count_err end
-          pending=pending+count
-          if not util.finite_integer(pending,0)then return nil,nil,"pending storage analysis count is not a finite integer"end
-          if not selected then selected=transport end
+        else
+          pending[#pending+1]={slot=slot,size=transport.size,caste=transport.caste}
         end
       end
     end
-    return pending,selected
   end
 
-  local initial,selected,state_err=pending_state()
-  if not initial then return nil,state_err end
-  if initial==0 then return true end
-  for _=1,initial do
-    local before=initial
-    local scanned,scan_err=self:scan_bee(selected)
-    if not scanned then return nil,scan_err end
-    if scanned.safe~=true or scanned.complete~=true or scanned.scanned~=true or scanned.location~="bee_storage" then
-      return nil,scanned.error or "storage analysis did not complete with every bee in known storage"
+  for _,item in ipairs(pending) do
+    local raw,read_err=self:raw_stack("bee_storage",item.slot)
+    if read_err then return nil,read_err end
+    if not raw then
+      return nil,"pending bee_storage slot "..item.slot.." became empty before scanner submission"
     end
-    local after,next_selected,after_err=pending_state()
-    if not after then return nil,after_err end
-    if after>=before then return nil,"storage analysis made no verified physical-bee progress; every observed bee remains in known storage" end
-    if after==0 then return true end
-    initial,selected=after,next_selected
+    local decoded,decode_err=self:decode(raw,{role="bee_storage",slot=item.slot})
+    if decoded and decoded.scanned==true then
+      -- A previous conduit return may already have completed this physical slot.
+    else
+      local transport,identify_err=self.driver.identify_stack(raw,{role="bee_storage",slot=item.slot},self)
+      if not transport then
+        return nil,"pending bee_storage slot "..item.slot.." is no longer an identifiable bee: "
+          ..tostring(identify_err or decode_err)
+      end
+      local scanned,scan_err=self:scan_bee(transport)
+      if not scanned then return nil,"scanning bee_storage slot "..item.slot.." failed: "..tostring(scan_err) end
+      if scanned.safe~=true or scanned.complete~=true or scanned.scanned~=true
+        or scanned.location~="bee_storage" then
+        return nil,scanned.error or "storage analysis did not complete through the scanner and Item Conduit"
+      end
+    end
   end
-  return nil,"storage analysis did not converge within the finite startup physical-bee bound"
+  return true
 end
 
 local function active_genome(bee)
