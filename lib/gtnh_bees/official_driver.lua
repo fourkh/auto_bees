@@ -367,28 +367,19 @@ end
 
 local function restore_scan_input(adapter, bee, options)
   local role=adapter.config.roles.scanner
-  local occupied={}
   for _,slot in ipairs(unique_slots(role)) do
     local raw,read_err=adapter:raw_stack("scanner",slot)
     if read_err then return nil,"scanner slot "..slot..": "..read_err end
     if raw then
-      local size,size_err=physical_count(raw)
-      if not size then return nil,"scanner slot "..slot..": "..size_err end
-      occupied[#occupied+1]={slot=slot,size=size}
+      local recovered,recovery_err=recover_slot(adapter,"scanner",slot)
+      if not recovered then return nil,"scanner slot "..slot..": "..tostring(recovery_err) end
     end
   end
-  if #occupied~=1 or occupied[1].size~=1 then return nil,"scanner retained an unexpected number of physical outputs" end
-  local item=occupied[1]
-  if options and options.blocked_storage_slot then
-    local returned,return_err=return_raw_one(adapter,"scanner",item.slot,options)
-    if not returned then return nil,"scanner slot "..item.slot..": "..tostring(return_err) end
-    return true,"bee_storage"
+  for _,slot in ipairs(unique_slots(role)) do
+    local raw,read_err=adapter:raw_stack("scanner",slot)
+    if read_err then return nil,"scanner slot "..slot..": "..read_err end
+    if raw then return nil,"scanner slot "..slot.." still contains items after recovery" end
   end
-  local moved,move_err=adapter:transfer_verified("scanner",item.slot,bee.inventory or "bee_storage",bee.slot,1)
-  if not moved then return nil,"scanner slot "..item.slot..": "..tostring(move_err) end
-  local remaining,remaining_err=adapter:raw_stack("scanner",item.slot)
-  if remaining_err then return nil,"scanner slot "..item.slot..": "..remaining_err end
-  if remaining then return nil,"scanner slot "..item.slot.." was not emptied by safe return" end
   return true,"bee_storage"
 end
 
@@ -423,8 +414,15 @@ function M.scan_generation(adapter, bee, limit, options)
     if raw then return nil, "scanner slot "..slot.." is occupied; recover it before scanning" end
   end
 
-  local moved, move_err = adapter:transfer_verified(bee.inventory or "bee_storage",bee.slot,"scanner",role.input_slot,1)
+  local source_raw,source_err=adapter:raw_stack(bee.inventory,bee.slot)
+  if source_err then return nil,source_err end
+  local observed_source_count=physical_count(source_raw)
+  if observed_source_count~=bee_size then
+    return nil,"scanner source count changed before transfer (expected "..bee_size..", observed "..tostring(observed_source_count)..")"
+  end
+  local moved, move_err = adapter:transfer_verified(bee.inventory,bee.slot,"scanner",role.input_slot,bee_size)
   if not moved then return nil, move_err end
+  if moved~=bee_size then return nil,"scanner accepted only "..tostring(moved).." of "..bee_size.." bees; recover scanner before retrying" end
 
   for poll=1,limit do
     -- GTNH's scanner is a GregTech blockmachine. isMachineActive/progress are
@@ -437,42 +435,56 @@ function M.scan_generation(adapter, bee, limit, options)
     if scanner_proxy and Calls.exists(scanner_proxy,"getIndividualOnDisplay") then
       individual=adapter:invoke(role.component_address,"getIndividualOnDisplay")
     end
+    local input_raw,input_err=adapter:raw_stack("scanner",role.input_slot)
+    if input_err then
+      local safe,location=restore_scan_input(adapter,bee,options)
+      return {operation="scanning",safe=safe==true,complete=false,error=input_err,identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},location=location or "scanner"}
+    end
+    local output_count,ready_slot,ready_raw,ready_ind=0,nil,nil,nil
     for _,slot in ipairs(role.output_slots) do
-      local raw, raw_err = adapter:raw_stack("scanner",slot)
+      local raw,raw_err=adapter:raw_stack("scanner",slot)
       if raw_err then
-        local safe, location=restore_scan_input(adapter,bee,options)
-        if not safe then return {operation="scanning",safe=false,complete=false,error=raw_err,location=location} end
-        return {operation="scanning",safe=true,complete=false,error=raw_err,identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},location="bee_storage",scanned=false}
+        local safe,location=restore_scan_input(adapter,bee,options)
+        return {operation="scanning",safe=safe==true,complete=false,error=raw_err,identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},location=location or "scanner"}
       end
       if raw then
-        local ind = (type(raw.individual)=="table" and raw.individual) or (type(individual)=="table" and individual)
-        local is_ready = ind and (ind.isAnalyzed == true or (type(ind.active) == "table" and ind.active.species ~= nil))
-        if is_ready then
-          local merged=util.copy(raw); merged.individual=ind
-          local decoded, decode_err=M.inspect_stack(merged,{role="scanner",slot=slot,caste=bee.caste},adapter)
-          if not decoded then
-            local safe, location=restore_scan_input(adapter,bee,options)
-            if not safe then return {operation="scanning",safe=false,complete=false,error=decode_err,location=location} end
-            return {operation="scanning",safe=true,complete=false,error=decode_err,identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},location="bee_storage",scanned=false}
-          end
-          decoded.scanned = true
-          local returned, stored_or_err=adapter:return_output("scanner",slot,decoded,options)
-          if not returned then return {operation="scanning",safe=false,complete=false,error=stored_or_err,location="scanner slot "..slot} end
-          local stored = type(stored_or_err)=="table" and stored_or_err or decoded
-          local redirected, moved, reason = adapter:redirect_climate_incompatible(stored, decoded)
-          if type(redirected) == "table" then stored = redirected end
-          local result = {
-            operation="scanning", safe=true, complete=true, bee=stored,
-            identity={caste=decoded.caste,active=decoded.active,inactive=decoded.inactive},
-            location="bee_storage", scanned=true
-          }
-          if moved == true then
-            result.overflow_storage = true
-            result.climate_reason = reason
-          end
-          return result
+        local count,count_err=physical_count(raw)
+        if not count then
+          local safe,location=restore_scan_input(adapter,bee,options)
+          return {operation="scanning",safe=false,complete=false,error=count_err,location=location or ("scanner slot "..slot)}
         end
+        output_count=output_count+count
+        local ind=(type(raw.individual)=="table" and raw.individual) or (type(individual)=="table" and individual)
+        local is_ready=ind and (ind.isAnalyzed==true or (type(ind.active)=="table" and ind.active.species~=nil))
+        if is_ready then ready_slot,ready_raw,ready_ind=slot,raw,ind end
       end
+    end
+    if output_count>bee_size then
+      local safe,location=restore_scan_input(adapter,bee,options)
+      return {operation="scanning",safe=false,complete=false,error="scanner produced more physical outputs than the input stack",location=location or "scanner"}
+    end
+    if not input_raw and output_count==bee_size and ready_slot then
+      if output_count~=physical_count(ready_raw) then
+        local safe,location=restore_scan_input(adapter,bee,options)
+        return {operation="scanning",safe=false,complete=false,error="scanner output is split across slots; safe batch decoding is not available",location=location or "scanner"}
+      end
+      local merged=util.copy(ready_raw); merged.individual=ready_ind
+      local decoded,decode_err=M.inspect_stack(merged,{role="scanner",slot=ready_slot,caste=bee.caste},adapter)
+      if not decoded then
+        local safe,location=restore_scan_input(adapter,bee,options)
+        return {operation="scanning",safe=safe==true,complete=false,error=decode_err,identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},location=location or "scanner"}
+      end
+      decoded.scanned=true
+      local returned,stored_or_err=adapter:return_output("scanner",ready_slot,decoded,options)
+      if not returned then return {operation="scanning",safe=false,complete=false,error=stored_or_err,location="scanner slot "..ready_slot} end
+      local stored=type(stored_or_err)=="table" and stored_or_err or decoded
+      local redirected,moved,reason=adapter:redirect_climate_incompatible(stored,decoded)
+      if type(redirected)=="table" then stored=redirected end
+      local result={operation="scanning",safe=true,complete=true,bee=stored,
+        identity={caste=decoded.caste,active=decoded.active,inactive=decoded.inactive},
+        location="bee_storage",scanned=true}
+      if moved==true then result.overflow_storage=true;result.climate_reason=reason end
+      return result
     end
     if poll==1 or poll%20==0 then
       print("[Scanner] Waiting for analyzed output in slot(s) "..table.concat(role.output_slots,", ")
