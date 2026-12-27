@@ -36,12 +36,6 @@ end
 local temperature_levels = { icy=1, cold=2, normal=3, warm=4, hot=5, hell=6, hellish=6 }
 local humidity_levels = { arid=1, normal=2, damp=3 }
 
-local function gc_step()
-  if type(collectgarbage) == "function" then
-    pcall(collectgarbage, "step", 16)
-  end
-end
-
 local function climate_level(levels, value)
   if type(value) ~= "string" then return nil end
   local key=value:lower():gsub("[%s_%-]+", "")
@@ -499,8 +493,7 @@ local function storage_snapshot(self, blocked_storage_slot, protect_non_bees)
 
   local snapshot = {size=size, reserved_slot=role.reserved_slot, bees={}}
   for slot = 1, size do
-    if slot%15==0 then gc_step() end
-    local raw, err = self:raw_stack("bee_storage", slot)
+        local raw, err = self:raw_stack("bee_storage", slot)
     if err then return nil, err end
     if slot == blocked_storage_slot then
       if not raw then return nil, "blocked_storage_slot " .. slot .. " is not physically occupied" end
@@ -733,8 +726,7 @@ function Adapter:prepare_storage()
   local function pending_state()
     local pending,selected=0,nil
     for slot=1,size do
-      if slot%15==0 then gc_step() end
-      local raw,err=self:raw_stack("bee_storage",slot)
+            local raw,err=self:raw_stack("bee_storage",slot)
       if err then return nil,nil,err end
       if raw then
         local decoded,decode_err=self:decode(raw,{role="bee_storage",slot=slot})
@@ -833,8 +825,7 @@ function Adapter:sort_clean_storage(options)
   local entries, owned_pure = {}, {}
   local total_bees = 0
   for slot = 1, size do
-    if slot%15==0 then gc_step() end
-    if slot ~= storage.reserved_slot then
+        if slot ~= storage.reserved_slot then
       local raw, raw_err = self:raw_stack("bee_storage", slot)
       if raw_err then return nil, raw_err end
       if raw then
