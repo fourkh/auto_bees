@@ -486,6 +486,15 @@ function M.scan_generation(adapter, bee, limit, options)
   return {operation="scanning",safe=true,complete=false,error="scanner limit reached",identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},location="bee_storage",scanned=false}
 end
 
+local function is_comb_output(raw)
+  if type(raw)~="table" then return false end
+  for _,field in ipairs({"name","label","displayName","id"}) do
+    local value=raw[field]
+    if type(value)=="string" and value:lower():find("comb",1,true) then return true end
+  end
+  return false
+end
+
 local function machine_cycle(adapter, princess, drone, limit)
   if not positive_integer(limit) then return nil,"breeder limit must be a finite positive integer" end
   if type(princess)~="table" or type(princess.inventory)~="string" or not positive_integer(princess.slot)
@@ -583,9 +592,18 @@ local function machine_cycle(adapter, princess, drone, limit)
           end
           decoded=scanned.bee
         else
+          local rem_count=physical_count(raw) or 1
+          if is_comb_output(raw) then
+            local destination,comb_err=adapter:move_to_overflow("breeder",slot,rem_count)
+            if not destination then
+              return recover_cycle("comb output from breeder slot "..slot.." could not be routed to overflow_storage: "..tostring(comb_err),outputs)
+            end
+            print("[Hive] Routed comb output from breeder slot "..slot.." to overflow_storage slot "..destination)
+            decoded=nil
+            break
+          end
           local rec=adapter.config.roles.recovery
           local rec_size=rec and adapter:invoke(rec.address,"getInventorySize",rec.side) or 0
-          local rem_count=physical_count(raw) or 1
           local dumped=false
           for dst=1,rec_size do
             if not adapter:raw_stack("recovery",dst) then
