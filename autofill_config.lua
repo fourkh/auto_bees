@@ -190,7 +190,8 @@ for side = 0, 5 do
             chestSide = chestSide or side
         elseif lower:find("alveary", 1, true) then
             alvearySide = alvearySide or side
-        elseif lower:find("tile.for.core", 1, true) or lower:find("analyzer", 1, true) then
+        elseif lower:find("tile.for.core", 1, true) or lower:find("analyzer", 1, true)
+            or lower:find("gt.blockmachine", 1, true) then
             scannerSide = scannerSide or side
         elseif is_chest_name(name) then
             chestSides[#chestSides + 1] = side
@@ -335,7 +336,7 @@ end
 
 -- 8. Build final configuration (deep-preserve existing values)
 local config = copy(existing)
-config.archive_size = config.archive_size or 16
+if config.archive_size == nil or config.archive_size == 32 then config.archive_size = 16 end
 config.complete_imprint = config.complete_imprint or "all"
 config.driver_module = config.driver_module or "gtnh_bees.official_driver"
 
@@ -382,9 +383,7 @@ scanner.address = transposerAddr
 scanner.component_address = scannerMachineAddr
 scanner.side = scannerSide
 scanner.input_slot = 6
-if type(scanner.output_slots) ~= "table" or #scanner.output_slots == 0 then
-    scanner.output_slots = { 7 }
-end
+scanner.output_slots = { 7 }
 roles.scanner = scanner
 
 local recovery = type(roles.recovery) == "table" and roles.recovery or {}
