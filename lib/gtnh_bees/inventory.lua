@@ -140,19 +140,22 @@ function Inventory.destinations(snapshot, bee, amount)
     by_slot[stored.slot] = stored
   end
   local plan, remaining = {}, amount
+  -- Prefer a genuinely empty slot. Merging is only a fallback when storage
+  -- has no free ordinary slot, avoiding unnecessary raw-NBT merge conflicts.
+  for slot = 1, snapshot.size do
+    if slot ~= snapshot.reserved_slot and not by_slot[slot] then
+      local count = math.min(bee.maxSize or amount, remaining)
+      plan[#plan + 1] = {slot=slot, merge=false, count=count}
+      remaining = remaining - count
+      if remaining == 0 then return plan end
+    end
+  end
   for slot = 1, snapshot.size do
     local stored = by_slot[slot]
     if slot ~= snapshot.reserved_slot and stored and Inventory.stack_compatible(stored,bee) then
       local room = stored.maxSize - stored.size
       local count = math.min(room, remaining)
       if count > 0 then plan[#plan + 1] = {slot=slot, merge=true, count=count}; remaining = remaining - count end
-      if remaining == 0 then return plan end
-    end
-  end
-  for slot = 1, snapshot.size do
-    if slot ~= snapshot.reserved_slot and not by_slot[slot] then
-      local count = math.min(bee.maxSize or amount, remaining)
-      plan[#plan + 1] = {slot=slot, merge=false, count=count}; remaining = remaining - count
       if remaining == 0 then return plan end
     end
   end
