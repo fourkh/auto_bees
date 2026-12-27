@@ -54,14 +54,16 @@ function M.rank(snapshot,princess,template,target_uid)
   if type(snapshot)~="table" or type(princess)~="table" or type(template)~="table" then
     return nil,"imprint ranking lacks a verified snapshot or parent genome"
   end
-  local template_uid=template.active
-  local allowed={[target_uid]=true,[template_uid]=true}
+  local allowed={[target_uid]=true}
   local best,ranked=nil,{}
   for _,bee in ipairs(snapshot.bees or{})do
     if bee.slot~=snapshot.reserved_slot and bee.caste=="drone" and bee.scanned==true
       and bee.inventory=="bee_storage" and bee.size and bee.size>0
-      and allowed[bee.active] and allowed[bee.inactive] then
-      local species=pair_probability(princess,bee,"species",target_uid,template_uid)
+      and (bee.active==target_uid or bee.inactive==target_uid) then
+      -- Both parents must transmit the target species allele to produce a
+      -- pure target-species offspring. Template species is irrelevant here.
+      local species=transmission_probability(princess,"species",target_uid)
+        * transmission_probability(bee,"species",target_uid)
       -- Chromosome.inheritChromosome randomizes primary/secondary order.
       local product,minimum,total=1,1,0
       local per_trait={}
@@ -81,7 +83,7 @@ function M.rank(snapshot,princess,template,target_uid)
   end
   table.sort(ranked,function(a,b)return better(a,b)end)
   if not best or best.species<=0 then
-    return nil,"no ordinary drone can produce the required target/template species pair ("..target_uid.." / "..template_uid..")"
+    return nil,"no ordinary drone carries the target species allele "..target_uid.." and can produce a pure target-species offspring"
   end
   return best.bee,best,ranked
 end
