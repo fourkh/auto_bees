@@ -3,8 +3,8 @@ local Operations = require("gtnh_bees.operations")
 local Application = {}
 Application.__index = Application
 
-function Application.new(adapter_factory, output, pause)
-  return setmetatable({factory=adapter_factory, output=output or print, pause=pause}, Application)
+function Application.new(adapter_factory, output, pause, confirm)
+  return setmetatable({factory=adapter_factory, output=output or print, pause=pause, confirm=confirm}, Application)
 end
 
 local function describe(result, output)
@@ -58,6 +58,12 @@ function Application:execute(command)
     archive_size=config.archive_size,
     limits=config.limits,
     pause=self.pause or function(uid,label)io.write("Stored "..label.." ("..uid.."). Press Enter after quest turn-in.");io.read()end,
+    confirm=self.confirm or function(prompt)
+      io.write(prompt.." ")
+      local answer=io.read()
+      answer=type(answer)=="string" and answer:lower() or ""
+      return answer=="y" or answer=="yes" or answer=="да" or answer=="д"
+    end,
     notify=self.output
   })
   if not initialized then return nil,"operation setup failed: "..tostring(operations),safety("not_started") end
