@@ -589,14 +589,6 @@ local function machine_cycle(adapter, princess, drone, limit)
     if remaining then return recover_cycle("breeder output slot "..slot.." did not drain after collection",outputs) end
   end
 
-  for _,slot in ipairs(unique_slots(role)) do
-    local rem=adapter:raw_stack("breeder",slot)
-    if rem then
-      local tr=M.identify_stack(rem,{role="breeder",slot=slot},adapter)
-      if tr then M.scan_generation(adapter,tr,adapter.config.limits.scanning,{}) end
-    end
-  end
-
   local safe,location=restore(adapter,"breeder")
   if not safe then return {safe=false,complete=false,error="not every retained bee reached storage",location=location,outputs=outputs} end
   for observation=1,stable_required do
@@ -611,7 +603,7 @@ local function machine_cycle(adapter, princess, drone, limit)
   -- taken after the parents left storage, so fast conduit extraction is safe.
   local snapshot,snapshot_err=adapter:snapshot_storage()
   if not snapshot then return recover_cycle("post-scan bee_storage snapshot failed: "..tostring(snapshot_err),outputs) end
-  local before_by_slot,before_total={},{}
+  local before_by_slot={}
   local function bee_key(entry)
     local bee=entry.observed_bee or entry
     if type(bee)~="table" or type(bee.genome)~="table" then return nil end
@@ -621,7 +613,6 @@ local function machine_cycle(adapter, princess, drone, limit)
     local key=bee_key(entry)
     if key then
       local count=entry.size or (entry.observed_bee and entry.observed_bee.size) or 0
-      before_total[key]=(before_total[key] or 0)+count
       local slot_key=key.."\0"..tostring(entry.slot)
       before_by_slot[slot_key]=(before_by_slot[slot_key] or 0)+count
     end
