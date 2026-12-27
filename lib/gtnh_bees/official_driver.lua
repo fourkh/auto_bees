@@ -432,7 +432,11 @@ function M.scan_generation(adapter, bee, limit, options)
     local active=adapter:invoke(role.component_address,"isMachineActive")
     local progress=adapter:invoke(role.component_address,"getWorkProgress")
     local maximum=adapter:invoke(role.component_address,"getWorkMaxProgress")
-    local individual = adapter:invoke(role.component_address,"getIndividualOnDisplay")
+    local individual
+    local scanner_proxy=adapter.proxies[role.component_address]
+    if scanner_proxy and Calls.exists(scanner_proxy,"getIndividualOnDisplay") then
+      individual=adapter:invoke(role.component_address,"getIndividualOnDisplay")
+    end
     for _,slot in ipairs(role.output_slots) do
       local raw, raw_err = adapter:raw_stack("scanner",slot)
       if raw_err then
@@ -796,7 +800,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   for _,bee in ipairs(result.outputs or {}) do if bee.caste=="princess" then princess_outputs[#princess_outputs+1]=bee end end
   local target=princess_outputs[1]
   if target then result.retained_princess=util.copy(target) end
-  local target_traits=target and target.scanned==true and Inventory.selected_traits_equal(target,template)
+  local target_traits=target and target.scanned==true and target.active==uid and Inventory.selected_traits_equal(target,template)
   local snapshot=adapter:snapshot_storage()
   local matching_drone_count=0
   local remaining_template=false
