@@ -246,13 +246,27 @@ function Operations:optional_imprint(uid,target_explicit)
       -- a target-bearing drone in the next generation.
       local pure_count,pure_err=Inventory.pure_drone_count(snapshot,uid)
       if not pure_count then return nil,"cannot verify pure target-species recovery stock: "..tostring(pure_err),false end
+      local reserve_minimum=self.archive_size
       if pure_count<self.archive_size then
-        return nil,"imprint needs at least "..tostring(self.archive_size).." pure "..uid.." drones for species recovery; found "..tostring(pure_count),true
+        local prompt="Only "..tostring(pure_count).." pure "..uid.." drones are available; configured archive threshold is "
+          ..tostring(self.archive_size)..". Continue imprinting anyway? [y/N]"
+        if type(self.confirm)~="function" then
+          return nil,"pure target-species drone stock is below "..tostring(self.archive_size)
+            .." and no interactive confirmation is available",true
+        end
+        local ok,answer=pcall(self.confirm,prompt)
+        if not ok or answer~=true then
+          return nil,"imprint cancelled: pure target-species drone stock is below the configured threshold",true
+        end
+        -- After explicit approval, relax the archive reserve to one drone:
+        -- keep a recovery path for later generations without enforcing the
+        -- normal 16/32-drone stock target.
+        reserve_minimum=1
       end
     end
     self.notify(string.format("[Imprint] Generation %d/%d; princess before: %s/%s",
       generation,self.limits.imprint,tostring(current.active),tostring(current.inactive)))
-    local donor,donor_score=Imprint.rank(snapshot,current,template,uid,self.archive_size)
+    local donor,donor_score=Imprint.rank(snapshot,current,template,uid,reserve_minimum or self.archive_size)
     if not donor then return nil,"imprint donor selection failed after "..(generation-1).." generation(s): "..tostring(donor_score),true end
     if donor_score.donor_alleles_total<=0 and donor_score.donor_species<=0 then
       return nil,"imprint stopped: no eligible drone can contribute either a target-species allele or any of the six template trait alleles",true
