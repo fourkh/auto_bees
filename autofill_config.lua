@@ -149,19 +149,26 @@ for addr in component.list() do
 end
 if not apiaryAddr then error("Component with getBeeBreedingData not found.") end
 
--- 3. Forestry Analyzer component
-local analyzerAddr = component.list("forestry_analyzer")()
-if not analyzerAddr then
+-- 3. GTNH GregTech blockmachine component used by the scanner.
+local scannerMachineAddr
+local existing_for_scan = read_existing(CONFIG_PATH) or {}
+local old_scanner = type(existing_for_scan.roles)=="table" and existing_for_scan.roles.scanner or {}
+local function is_gt_machine(proxy)
+    return proxy and (proxy.isMachineActive ~= nil or proxy.getWorkProgress ~= nil
+        or proxy.hasWork ~= nil) and proxy.getIndividualOnDisplay == nil
+end
+if type(old_scanner.component_address)=="string" then
+    local ok, proxy=pcall(component.proxy,old_scanner.component_address)
+    if ok and is_gt_machine(proxy) then scannerMachineAddr=old_scanner.component_address end
+end
+if not scannerMachineAddr then
     for addr in component.list() do
-        local proxy = component.proxy(addr)
-        if proxy and proxy.getIndividualOnDisplay ~= nil then
-            analyzerAddr = addr
-            break
-        end
+        local ok,proxy=pcall(component.proxy,addr)
+        if ok and is_gt_machine(proxy) then scannerMachineAddr=addr;break end
     end
 end
-if not analyzerAddr then
-    error("Component forestry_analyzer not found! Check Adapter on Analyzer.")
+if not scannerMachineAddr then
+    error("GT GregTech blockmachine component not found; expose the scanner machine component to OpenComputers.")
 end
 
 -- 4. Existing config (preserved manual settings)
@@ -328,7 +335,7 @@ end
 
 -- 8. Build final configuration (deep-preserve existing values)
 local config = copy(existing)
-config.archive_size = config.archive_size or 32
+config.archive_size = config.archive_size or 16
 config.complete_imprint = config.complete_imprint or "all"
 config.driver_module = config.driver_module or "gtnh_bees.official_driver"
 
@@ -372,11 +379,11 @@ roles.breeder = breeder
 
 local scanner = type(roles.scanner) == "table" and roles.scanner or {}
 scanner.address = transposerAddr
-scanner.component_address = analyzerAddr
+scanner.component_address = scannerMachineAddr
 scanner.side = scannerSide
-scanner.input_slot = scanner.input_slot or 3
+scanner.input_slot = 6
 if type(scanner.output_slots) ~= "table" or #scanner.output_slots == 0 then
-    scanner.output_slots = { 9, 10, 11, 12 }
+    scanner.output_slots = { 7 }
 end
 roles.scanner = scanner
 
