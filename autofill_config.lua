@@ -419,7 +419,7 @@ local handle, open_err = io.open(CONFIG_PATH, "w")
 if not handle then error("Cannot write " .. CONFIG_PATH .. ": " .. tostring(open_err)) end
 local write_ok, write_err = handle:write(rendered)
 local close_ok, close_err = handle:close()
-if not write_ok or not close_ok then
+if not write_ok or close_ok == false then
     error("Config write failed: " .. tostring(write_err or close_err))
 end
 print("Config written to " .. CONFIG_PATH)
