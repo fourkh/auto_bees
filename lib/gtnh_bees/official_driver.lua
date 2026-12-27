@@ -533,7 +533,9 @@ local function machine_cycle(adapter, princess, drone, limit)
     return {safe=true,complete=false,error=tostring(reason),location="bee_storage",outputs=outputs or {}}
   end
 
-  local second,second_err=adapter:transfer_verified(drone.inventory,drone.slot,"breeder",role.drone_slot,1)
+  local storage_role=adapter.config.roles.bee_storage
+  local is_template_donor=drone.inventory=="bee_storage" and drone.slot==storage_role.reserved_slot
+  local second,second_err=adapter:transfer_verified(drone.inventory,drone.slot,"breeder",role.drone_slot,1,is_template_donor)
   if not second then return recover_cycle(second_err) end
   local ready,terminal_counts=false,nil
   local previous_signature,stable=nil,0
