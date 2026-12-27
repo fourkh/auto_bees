@@ -517,10 +517,36 @@ local function machine_cycle(adapter, princess, drone, limit)
   local is_template_donor=drone.inventory=="bee_storage" and drone.slot==storage_role.reserved_slot
   local second,second_err=adapter:transfer_verified(drone.inventory,drone.slot,"breeder",role.drone_slot,1,is_template_donor)
   if not second then return recover_cycle(second_err) end
-  -- Baseline after consuming the parents: output differences can then be
-  -- identified even when the Item Conduit extracts scanner output instantly.
-  local baseline,baseline_err=adapter:snapshot_storage()
-  if not baseline then return recover_cycle("pre-cycle bee_storage snapshot failed: "..tostring(baseline_err)) end
+  -- Reuse the caller's just-verified snapshot and account for the two
+  -- parent transfers in memory. This avoids another full chest scan.
+  local baseline=adapter._last_snapshot
+  local consumed={}
+  local function can_consume(parent)
+    if parent.inventory~="bee_storage" then return false end
+    for _,stored in ipairs(baseline and baseline.bees or {}) do
+      if stored.slot==parent.slot and not stored.unavailable and Inventory.stack_compatible(stored,parent) then
+        consumed[parent.slot]=(consumed[parent.slot] or 0)+1
+        return stored.size>=(consumed[parent.slot] or 1)
+      end
+    end
+    return false
+  end
+  local cache_valid=type(baseline)=="table" and can_consume(princess) and can_consume(drone)
+  if cache_valid then
+    for slot,count in pairs(consumed) do
+      for index=#baseline.bees,1,-1 do
+        local stored=baseline.bees[index]
+        if stored.slot==slot then
+          stored.size=stored.size-count
+          if stored.size==0 then table.remove(baseline.bees,index) end
+          break
+        end
+      end
+    end
+  else
+    baseline=adapter:snapshot_storage()
+    if not baseline then return recover_cycle("pre-cycle bee_storage snapshot failed") end
+  end
   local ready,terminal_counts=false,nil
   local previous_signature,stable=nil,0
   for _=1,limit do
