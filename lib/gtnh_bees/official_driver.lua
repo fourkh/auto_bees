@@ -830,7 +830,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   result.template_retained=remaining_template
   if target_traits and type(snapshot)=="table" then
     for _,bee in ipairs(snapshot.bees or {}) do
-      if bee.caste=="drone" and bee.slot~=reserved_slot
+      if bee.caste=="drone" and bee.scanned==true and bee.slot~=reserved_slot
         and bee.active==uid and bee.inactive==uid
         and Inventory.imprint_traits_equal(bee,target) then
         matching_drone_count=matching_drone_count+(bee.size or 1)
@@ -851,7 +851,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
     elseif not target_species then result.error="princess is not pure target species "..uid.."/"..uid
     elseif not Inventory.imprint_traits_equal(target,template) then result.error="princess selected traits do not yet match the template"
     elseif not target_traits then result.error="princess is not a scanned bee_storage result"
-    else result.error="fewer than two ordinary drones match the princess active/inactive selected traits" end
+    else result.error="fewer than two scanned ordinary pure "..uid.." drones match the princess selected traits" end
   end
   return result
 end
