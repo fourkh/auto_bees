@@ -41,11 +41,14 @@ end
 
 local function better(a,b)
   if not b then return true end
-  if a.joint~=b.joint then return a.joint>b.joint end
+  -- Preserve the princess's target species before optimizing the six
+  -- independent loci. The joint all-six probability is an endpoint metric,
+  -- not a useful primary ranking: one impossible locus would make it zero
+  -- even when the cross can improve the other five.
   if a.species~=b.species then return a.species>b.species end
-  if a.product~=b.product then return a.product>b.product end
   if a.minimum~=b.minimum then return a.minimum>b.minimum end
   if a.total~=b.total then return a.total>b.total end
+  if a.product~=b.product then return a.product>b.product end
   if a.count~=b.count then return a.count>b.count end
   return a.bee.slot<b.bee.slot
 end
