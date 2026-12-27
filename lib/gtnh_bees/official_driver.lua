@@ -682,6 +682,7 @@ local function machine_cycle(adapter, princess, drone, limit)
     return recover_cycle("post-scan snapshot found "..observed_bees.." new bee(s), expected "..expected_bees
       .."; verify Item Conduit output routing",outputs)
   end
+  print("[Scanner] Offspring batch verified: "..observed_bees.." bee(s) returned to bee_storage")
   print("[Hive] Cycle finished: " .. tostring(#outputs) .. " output(s)")
   for _,bee in ipairs(outputs) do
     print(string.format("[Hive] Output: caste=%s active=%s inactive=%s",
