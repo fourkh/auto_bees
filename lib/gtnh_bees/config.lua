@@ -168,7 +168,7 @@ function Config.save(config, path, filesystem)
   local ok, write_err = handle:write("return ", serialize(config), "\n")
   if ok then ok,write_err=handle:flush() end
   local closed,close_err=handle:close()
-  if not ok or closed==nil then filesystem.remove(temporary); return nil, write_err or close_err or "configuration flush/close failed" end
+  if not ok or closed==false then filesystem.remove(temporary); return nil, write_err or close_err or "configuration flush/close failed" end
   if filesystem.exists(path) then
     filesystem.remove(path .. ".previous")
     local moved, move_err = filesystem.rename(path, path .. ".previous")
