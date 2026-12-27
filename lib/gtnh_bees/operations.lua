@@ -168,9 +168,13 @@ end
 
 function Operations:optional_imprint(uid)
   local current
+  local snapshot
   for generation=1,self.limits.imprint do
-    local snapshot,snapshot_err=self:reconcile(false)
-    if not snapshot then return nil,snapshot_err,false end
+    if not snapshot then
+      local snapshot_err
+      snapshot,snapshot_err=self:reconcile(false)
+      if not snapshot then return nil,snapshot_err,false end
+    end
     local template,template_err=Inventory.template(snapshot)
     if not template then return nil,template_err,true end
     if current then
@@ -181,8 +185,7 @@ function Operations:optional_imprint(uid)
       local princesses=Inventory.find(snapshot,function(bee)return bee.caste=="princess" and bee.active==uid end)
       current=princesses[1]
     end
-    -- The reserved slot is a stack of template drones. Consume exactly one
-    -- physical drone per generation; ordinary drones remain available for selection.
+    -- Consume exactly one physical drone from the reserved template stack.
     local donor=template
     if not current then return nil,"no eligible ordinary target princess for "..uid,true end
     self.safety_state="unknown"
@@ -191,8 +194,12 @@ function Operations:optional_imprint(uid)
     local safe,safe_err=result(value,"imprint")
     if not safe then return nil,safe_err,false end
     if safe.uid~=uid then return nil,"imprint result target identity does not match "..uid,false end
-    local after,after_err=self:reconcile(false)
-    if not after then return nil,after_err,false end
+    local after=safe.snapshot
+    if type(after)~="table" then
+      local after_err
+      after,after_err=self:reconcile(false)
+      if not after then return nil,after_err,false end
+    end
     local retained,retained_err=Inventory.template(after)
     if not retained then
       if safe.complete and safe.scanned then return {uid=uid,generations=generation,safe=true},nil,true end
@@ -206,6 +213,7 @@ function Operations:optional_imprint(uid)
     local lineage_err
     current,lineage_err=retained_princess(after,safe.retained_princess)
     if not current then return nil,"safe incomplete imprint did not identify its retained target princess in ordinary storage: "..tostring(lineage_err),false end
+    snapshot=after
     if safe.route_failure=="deterministic" then return nil,safe.error or "imprint grading failed deterministically after safe storage",true end
   end
   return nil,"imprint for "..uid.." exceeded "..self.limits.imprint.." generations",true
