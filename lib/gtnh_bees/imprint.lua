@@ -50,7 +50,7 @@ local function better(a,b)
   return a.bee.slot<b.bee.slot
 end
 
-function M.rank(snapshot,princess,template,target_uid,archive_minimum)
+function M.rank(snapshot,princess,template,target_uid)
   if type(snapshot)~="table" or type(princess)~="table" or type(template)~="table" then
     return nil,"imprint ranking lacks a verified snapshot or parent genome"
   end
