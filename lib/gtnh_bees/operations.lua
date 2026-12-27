@@ -217,6 +217,21 @@ function Operations:optional_imprint(uid)
       if current.active~=uid then
         return nil,"the single working princess active species does not match the selected imprint target "..uid,true
       end
+      if current.active~=current.inactive and not self.hybrid_imprint_confirmed then
+        if type(self.confirm)~="function" then
+          return nil,"working princess is hybrid "..current.active.."/"..current.inactive.."; no interactive confirmation is available",true
+        end
+        local prompt="Working princess is hybrid "..current.active.."/"..current.inactive
+          ..". Use its active species "..current.active.." as the imprint target? [y/N]"
+        local ok,answer=pcall(self.confirm,prompt)
+        if not ok or answer~=true then return nil,"hybrid princess was not approved; imprint not started",true end
+        self.hybrid_imprint_confirmed=true
+      end
+      local pure_count,pure_err=Inventory.pure_drone_count(snapshot,uid)
+      if not pure_count then return nil,"cannot verify pure target-species recovery stock: "..tostring(pure_err),false end
+      if pure_count<self.archive_size then
+        return nil,"imprint needs at least "..tostring(self.archive_size).." pure "..uid.." drones for species recovery; found "..tostring(pure_count),true
+      end
     end
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
     if not donor then return nil,"imprint donor selection failed: "..tostring(donor_score),true end
