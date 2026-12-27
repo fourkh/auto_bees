@@ -417,7 +417,7 @@ local function reserved(role, slot)
   return role and role.reserved_slot and slot == role.reserved_slot
 end
 
-function Adapter:transfer_verified(source_name, source_slot, destination_name, destination_slot, requested)
+function Adapter:transfer_verified(source_name, source_slot, destination_name, destination_slot, requested, allow_template_donor)
   requested = tonumber(requested)
   if not integer(requested) then return nil, "transfer count must be a positive integer" end
   if not integer(source_slot)or not integer(destination_slot)then return nil,"transfer slots must be finite positive integers"end
@@ -426,7 +426,14 @@ function Adapter:transfer_verified(source_name, source_slot, destination_name, d
   local destination, destination_proxy = self:role(destination_name)
   if not source then return nil, source_proxy end
   if not destination then return nil, destination_proxy end
-  if reserved(source, source_slot) or reserved(destination, destination_slot) then
+  local template_donor_transfer = allow_template_donor == true
+    and source_name == "bee_storage"
+    and reserved(source, source_slot)
+    and destination_name == "breeder"
+    and destination_slot == (self.config.roles.breeder and self.config.roles.breeder.drone_slot)
+    and requested == 1
+  if (reserved(source, source_slot) and not template_donor_transfer)
+    or reserved(destination, destination_slot) then
     return nil, "transfer involving the reserved bee-storage template slot is forbidden"
   end
   if source.address ~= destination.address then return nil, "transfer endpoints are not on one transposer" end
