@@ -3,7 +3,7 @@ local Config = {}
 
 Config.default_path = "/etc/gtnh-bees.cfg"
 Config.defaults = {
-  archive_size=32,
+  archive_size=16,
   complete_imprint="all",
   limits={breeding=128, archive=256, scanning=40, conversion=128, conversion_generations=8, imprint=128, mutation_generations=8, transfer=8, robot_attempts=3, robot_timeout=8},
   network={foundation_port=24193}
@@ -73,7 +73,7 @@ function Config.validate(config)
       endpoints[key] = role
     end
   end
-  if not util.finite_integer(config.archive_size,32) then return nil,"archive_size must be a finite integer of at least 32" end
+  if not util.finite_integer(config.archive_size,1) then return nil,"archive_size must be a finite positive integer" end
   local storage = config.roles.bee_storage
   if not util.finite_integer(storage.reserved_slot,1) then return nil, "bee_storage needs its final reserved_slot" end
   if official then
