@@ -14,7 +14,7 @@ function Operations.new(adapter, options)
   assert(util.finite_integer(archive_size,1),"archive_size must be a finite positive integer")
   local limits=util.merge(default_limits,options.limits)
   for name,value in pairs(limits)do assert(util.finite_integer(value,1),"limit '"..tostring(name).."' must be a finite positive integer")end
-  return setmetatable({adapter=assert(adapter),archive_size=archive_size,limits=limits,pause=options.pause or function()end,notify=options.notify or function()end,safety_state="not_started"},Operations)
+  return setmetatable({adapter=assert(adapter),archive_size=archive_size,limits=limits,pause=options.pause or function()end,notify=options.notify or function()end,confirm=options.confirm,safety_state="not_started"},Operations)
 end
 
 local schemas={
@@ -161,6 +161,36 @@ local function retained_princess(snapshot,evidence)
   return matched
 end
 
+local function species_pair_key(a,b)
+  if b<a then a,b=b,a end
+  return a.."\0"..b
+end
+
+local function imprint_mutation_risks(catalog,princess,donor)
+  local wanted={
+    [species_pair_key(princess.active,donor.inactive)]=true,
+    [species_pair_key(donor.active,princess.inactive)]=true
+  }
+  local risks={}
+  for _,route in ipairs(catalog.routes or{})do
+    if wanted[species_pair_key(route.parents[1],route.parents[2])]
+      and (route.chance==nil or route.chance>0)then
+      local impossible,unknown=false,false
+      for _,condition in ipairs(route.conditions or{})do
+        if condition.known==true and condition.satisfied~=true then
+          impossible=true
+          break
+        elseif condition.known~=true then
+          unknown=true
+        end
+      end
+      if not impossible then risks[#risks+1]={uid=route.result,chance=route.chance,unknown=unknown} end
+    end
+  end
+  table.sort(risks,function(a,b)return a.uid<b.uid end)
+  return risks
+end
+
 function Operations:optional_imprint(uid)
   local current
   -- Reuse the verified snapshot from the operation that selected this target.
@@ -182,8 +212,28 @@ function Operations:optional_imprint(uid)
       current=princesses[1]
     end
     -- Consume exactly one physical drone from the reserved template stack.
+    -- The template is a genetic reference, not a mandatory donor.
     local donor=template
     if not current then return nil,"no eligible ordinary target princess for "..uid,true end
+    local catalog,catalog_err=self:catalog()
+    if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
+    local mutation_risks=imprint_mutation_risks(catalog,current,donor)
+    if #mutation_risks>0 and not self.mutation_protection_confirmed then
+      local labels={}
+      for _,risk in ipairs(mutation_risks)do
+        labels[#labels+1]=catalog:label(risk.uid)..(risk.unknown and " (conditions not fully verified)" or "")
+      end
+      self.notify("[Imprint] Potential species mutations for this parent pair: "..table.concat(labels,", "))
+      if type(self.confirm)~="function" then
+        return nil,"possible species mutations were found, but no interactive confirmation is available; install Mutation Rate x0 frame or Alveary Stabilizer and rerun",true
+      end
+      local ok,answer=pcall(self.confirm,
+        "Possible species mutation(s): "..table.concat(labels,", ")..". Is a Mutation Rate x0 frame OR an Alveary Stabilizer installed in the alveary? [y/N]")
+      if not ok or answer~=true then
+        return nil,"imprint not started: mutation protection was not confirmed",true
+      end
+      self.mutation_protection_confirmed=true
+    end
     self.safety_state="unknown"
     local value,err=self.adapter:imprint_one(uid,template,current,donor)
     if not value then return nil,"imprint for "..uid.." returned no safety attestation: "..tostring(err),false end
