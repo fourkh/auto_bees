@@ -267,11 +267,29 @@ local function main(argv)
       return nil, "cannot write " .. temp .. ": " .. tostring(open_err)
     end
     local write_ok, write_err = handle:write(content)
-    local close_ok, close_err = handle:close()
-    if not write_ok or close_ok == nil or close_ok == false then
+    local flush_called, flush_result, flush_err = pcall(function()
+      if write_ok then return handle:flush() end
+      return nil, write_err
+    end)
+    local close_called, close_result, close_err = pcall(function()
+      return handle:close()
+    end)
+
+    local flush_failed = not flush_called
+      or flush_result == false
+      or (flush_result == nil and flush_err ~= nil)
+    local close_failed = not close_called
+      or close_result == false
+      or (close_result == nil and close_err ~= nil)
+
+    if not write_ok or flush_failed or close_failed then
       pcall(fs.remove, temp)
       cleanup_staged()
-      return nil, "cannot write " .. temp .. ": " .. tostring(write_err or close_err)
+      local reason = write_err or flush_err or close_err
+        or (not flush_called and flush_result)
+        or (not close_called and close_result)
+        or "write/flush/close failed"
+      return nil, "cannot write " .. temp .. ": " .. tostring(reason)
     end
 
     item.temp = temp
