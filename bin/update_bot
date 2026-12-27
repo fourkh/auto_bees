@@ -140,6 +140,9 @@ local function main(argv)
   local branch, help, forwarded = parse_args(argv)
   if help then return true end
 
+  -- Always pin the updater run to the same branch we downloaded from.
+  table.insert(forwarded, 1, "--branch=" .. branch)
+
   local url = string.format(
     "https://raw.githubusercontent.com/%s/%s/%s/update.lua",
     OWNER, REPO, branch
