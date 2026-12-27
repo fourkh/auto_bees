@@ -1,5 +1,6 @@
 local Catalog = require("gtnh_bees.catalog")
 local Inventory = require("gtnh_bees.inventory")
+local Imprint = require("gtnh_bees.imprint")
 local Planner = require("gtnh_bees.planner")
 local util = require("gtnh_bees.util")
 
@@ -212,9 +213,11 @@ function Operations:optional_imprint(uid)
       current=princesses[1]
     end
     -- Consume exactly one physical drone from the reserved template stack.
-    -- The template is a genetic reference, not a mandatory donor.
-    local donor=template
     if not current then return nil,"no eligible ordinary target princess for "..uid,true end
+    local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
+    if not donor then return nil,"imprint donor selection failed: "..tostring(donor_score),true end
+    self.notify(string.format("[Imprint] Selected donor slot %d: target-species %.2f%%, all-seven-traits %.4f%%, weakest-trait %.2f%%",
+      donor.slot,donor_score.species*100,donor_score.product*100,donor_score.minimum*100))
     local catalog,catalog_err=self:catalog()
     if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
     local mutation_risks=imprint_mutation_risks(catalog,current,donor)
