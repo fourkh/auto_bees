@@ -76,7 +76,7 @@ function M.rank(snapshot,princess,template,target_uid)
       local species=princess_target*drone_target
       local species_alleles=princess_target+drone_target
       local product,minimum,total=1,1,0
-      local alleles_total,minimum_alleles=0,2
+      local alleles_total,donor_alleles_total,minimum_alleles=0,0,2
       local per_trait,per_trait_alleles={},{}
       for _,field in ipairs(traits)do
         local t1,t2=allele(template,"active",field),allele(template,"inactive",field)
@@ -84,12 +84,14 @@ function M.rank(snapshot,princess,template,target_uid)
         local probability=pair_probability(princess,bee,field,t1,t2)
         local p1a=transmission_probability(princess,field,t1)
         local p2a=transmission_probability(bee,field,t1)
-        local allele_score
+        local allele_score,donor_allele_score
         if util.deep_equal(t1,t2) then
+          donor_allele_score=p2a
           allele_score=p1a+p2a
         else
           local p1b=transmission_probability(princess,field,t2)
           local p2b=transmission_probability(bee,field,t2)
+          donor_allele_score=p2a+p2b
           allele_score=p1a+p1b+p2a+p2b
         end
         per_trait[field]=probability
@@ -98,12 +100,13 @@ function M.rank(snapshot,princess,template,target_uid)
         if probability<minimum then minimum=probability end
         total=total+probability
         alleles_total=alleles_total+allele_score
+        donor_alleles_total=donor_alleles_total+donor_allele_score
         if allele_score<minimum_alleles then minimum_alleles=allele_score end
       end
       local item={bee=bee,species=species,species_alleles=species_alleles,
         product=product,joint=species*product,minimum=minimum,total=total,
-        alleles_total=alleles_total,minimum_alleles=minimum_alleles,
-        count=bee.size,traits=per_trait,trait_alleles=per_trait_alleles}
+        alleles_total=alleles_total,donor_alleles_total=donor_alleles_total,
+        minimum_alleles=minimum_alleles,count=bee.size,traits=per_trait,trait_alleles=per_trait_alleles}
       ranked[#ranked+1]=item
       if better(item,best)then best=item end
     end
