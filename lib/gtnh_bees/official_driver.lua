@@ -811,7 +811,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   if desired_inactive==uid then desired_inactive=uid end
   local target_species=target and target.active==uid and target.inactive==desired_inactive
   local target_traits=target and target.inventory=="bee_storage" and target.scanned==true
-    and target_species==true and Inventory.selected_traits_equal(target,template)
+    and target_species==true and Inventory.imprint_traits_equal(target,template)
   local snapshot=result.snapshot
   if type(snapshot)~="table" then snapshot=adapter:snapshot_storage() end
   if type(snapshot)~="table" then
@@ -833,7 +833,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   if target_traits and type(snapshot)=="table" then
     for _,bee in ipairs(snapshot.bees or {}) do
       if bee.caste=="drone" and bee.slot~=reserved_slot and bee.active==uid and bee.inactive==desired_inactive
-        and Inventory.selected_traits_equal(bee,target) then
+        and Inventory.imprint_traits_equal(bee,target) then
         matching_drone_count=matching_drone_count+(bee.size or 1)
       end
     end
@@ -843,7 +843,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   result.complete=result.complete==true and matched
   if not result.complete and not result.error then
     if #princess_outputs~=1 then result.error="imprint output did not identify exactly one princess lineage"
-    elseif not target_traits then result.error="princess has not yet reached the target active/inactive species pair and selected traits"
+    elseif not target_traits then result.error="princess has not yet reached the target active/inactive species pair and six independent selected traits"
     else result.error="fewer than two ordinary drones match the princess active/inactive selected traits" end
   end
   return result
