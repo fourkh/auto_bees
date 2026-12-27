@@ -172,7 +172,7 @@ local function imprint_mutation_risks(catalog,princess,donor)
     [species_pair_key(princess.active,donor.inactive)]=true,
     [species_pair_key(donor.active,princess.inactive)]=true
   }
-  local risks={}
+  local risks,blocked={},{}
   for _,route in ipairs(catalog.routes or{})do
     if wanted[species_pair_key(route.parents[1],route.parents[2])]
       and (route.chance==nil or route.chance>0)then
@@ -185,11 +185,22 @@ local function imprint_mutation_risks(catalog,princess,donor)
           unknown=true
         end
       end
-      if not impossible then risks[#risks+1]={uid=route.result,chance=route.chance,unknown=unknown} end
+      if not impossible then
+        risks[#risks+1]={uid=route.result,chance=route.chance,unknown=unknown}
+      else
+        local reasons={}
+        for _,condition in ipairs(route.conditions or{})do
+          if condition.known==true and condition.satisfied~=true then
+            reasons[#reasons+1]=condition.description or condition.identity or "unmet condition"
+          end
+        end
+        blocked[#blocked+1]={uid=route.result,reasons=reasons}
+      end
     end
   end
   table.sort(risks,function(a,b)return a.uid<b.uid end)
-  return risks
+  table.sort(blocked,function(a,b)return a.uid<b.uid end)
+  return risks,blocked
 end
 
 function Operations:optional_imprint(uid)
@@ -239,11 +250,19 @@ function Operations:optional_imprint(uid)
       donor.slot,donor_score.species*100,donor_score.joint*100,donor_score.minimum*100))
     local catalog,catalog_err=self:catalog()
     if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
-    local mutation_risks=imprint_mutation_risks(catalog,current,donor)
+    local mutation_risks,blocked_mutations=imprint_mutation_risks(catalog,current,donor)
+    for _,blocked in ipairs(blocked_mutations)do
+      self.notify("[Imprint] Mutation "..catalog:label(blocked.uid).." is unavailable: "..table.concat(blocked.reasons,", "))
+    end
+    if #mutation_risks==0 then
+      self.notify("[Imprint] Mutation preflight: no mutation with satisfied/unknown conditions for the selected parent pair")
+    end
     if #mutation_risks>0 and not self.mutation_protection_confirmed then
       local labels={}
       for _,risk in ipairs(mutation_risks)do
-        labels[#labels+1]=catalog:label(risk.uid)..(risk.unknown and " (conditions not fully verified)" or "")
+        labels[#labels+1]=catalog:label(risk.uid)
+          ..(risk.chance and (" (base "..tostring(risk.chance).."%)") or "")
+          ..(risk.unknown and " (conditions not fully verified)" or "")
       end
       self.notify("[Imprint] Potential species mutations for this parent pair: "..table.concat(labels,", "))
       if type(self.confirm)~="function" then
