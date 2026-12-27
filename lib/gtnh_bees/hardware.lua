@@ -298,6 +298,12 @@ function Adapter:validate_topology()
       if role[field] and (not integer(role[field]) or role[field] > size) then return nil, name .. " " .. field .. " is outside its observed inventory" end
     end
   end
+  local scanner_role=self.config.roles.scanner
+  local scanner_proxy=scanner_role and self.proxies[scanner_role.component_address or scanner_role.address]
+  if not scanner_proxy or not (Calls.exists(scanner_proxy,"isMachineActive")
+    or Calls.exists(scanner_proxy,"getWorkProgress") or Calls.exists(scanner_proxy,"hasWork")) then
+    return nil,"scanner component must expose a GT blockmachine status/progress callback"
+  end
   for role_name, methods in pairs(self.driver.component_methods or {}) do
     local role = self.config.roles[role_name]
     if not role then return nil, "genetics driver requires missing hardware role '" .. role_name .. "'" end
