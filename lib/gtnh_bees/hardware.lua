@@ -869,6 +869,7 @@ function Adapter:prepare_storage()
   local separated,separate_err=self:separate_template_excess(reserved_template_count,reserved_template,final_snapshot)
   if not separated then return nil,"reserved template protection failed: "..tostring(separate_err) end
   self._last_snapshot=final_snapshot
+  print("[Scanner] Storage batch complete: "..#pending.." stack(s), "..final_bee_count.." physical bee(s) verified")
   return true,nil,final_snapshot
 end
 
