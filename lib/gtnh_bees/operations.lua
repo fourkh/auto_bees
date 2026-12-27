@@ -246,10 +246,12 @@ function Operations:optional_imprint(uid)
         return nil,"imprint needs at least "..tostring(self.archive_size).." pure "..uid.." drones for species recovery; found "..tostring(pure_count),true
       end
     end
+    self.notify(string.format("[Imprint] Generation %d/%d; princess before: %s/%s",
+      generation,self.limits.imprint,tostring(current.active),tostring(current.inactive)))
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
-    if not donor then return nil,"imprint donor selection failed: "..tostring(donor_score),true end
-    self.notify(string.format("[Imprint] Selected donor slot %d: target-species %.2f%%, joint species+six independent loci %.4f%%, weakest-independent-trait %.2f%%",
-      donor.slot,donor_score.species*100,donor_score.joint*100,donor_score.minimum*100))
+    if not donor then return nil,"imprint donor selection failed after "..(generation-1).." generation(s): "..tostring(donor_score),true end
+    self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; joint pure-species + six-locus probability %.4f%%; weakest locus %.2f%%",
+      donor.slot,uid,donor_score.species*100,donor_score.joint*100,donor_score.minimum*100))
     local catalog,catalog_err=self:catalog()
     if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
     local mutation_risks,blocked_mutations=imprint_mutation_risks(catalog,current,donor)
@@ -298,6 +300,12 @@ function Operations:optional_imprint(uid)
       or not Inventory.genome_equal(retained,template) or safe.template_retained~=true then
       return nil,"reserved template identity changed; imprint stopped",false
     end
+    local evidence=safe.imprint_evidence or {}
+    self.notify(string.format("[Imprint] Generation %d/%d result: princess=%s/%s; pure_target=%s; six_traits_match=%s; matching_pure_drones=%s; complete=%s",
+      generation,self.limits.imprint,tostring(evidence.princess_active or "unknown"),
+      tostring(evidence.princess_inactive or "unknown"),tostring(evidence.pure_target_species==true),
+      tostring(evidence.selected_traits_match==true),tostring(evidence.matching_pure_drones or 0),
+      tostring(safe.complete==true and safe.scanned==true)))
     if safe.complete and safe.scanned then return {uid=uid,generations=generation,safe=true},nil,true end
     local lineage_err
     current,lineage_err=retained_princess(after,safe.retained_princess)
@@ -305,7 +313,7 @@ function Operations:optional_imprint(uid)
     snapshot=after
     if safe.route_failure=="deterministic" then return nil,safe.error or "imprint grading failed deterministically after safe storage",true end
   end
-  return nil,"imprint for "..uid.." exceeded "..self.limits.imprint.." generations",true
+  return nil,"imprint for "..uid.." reached generation limit "..self.limits.imprint.."/"..self.limits.imprint.."; pure princess and two matching pure drones were not achieved",true
 end
 
 local function exclusion(exclusions,uid,key,reason)
