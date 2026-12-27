@@ -13,7 +13,8 @@ local traits = {
 local function allele(bee, side, field)
   local genome=type(bee)=="table" and bee.genome or nil
   local chromosome=type(genome)=="table" and genome[side] or nil
-  return type(chromosome)=="table" and chromosome[field] or nil
+  if type(chromosome)=="table" then return rawget(chromosome,field) end
+  return nil
 end
 
 local function transmission_probability(bee, field, target)
