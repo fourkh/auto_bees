@@ -1,0 +1,194 @@
+#!/usr/bin/env lua
+-- Small bootstrapper: download the current updater, then execute it.
+-- This file intentionally stays independent from update.lua so it can
+-- recover a broken or outdated updater.
+
+local component = require("component")
+local computer = require("computer")
+local fs = require("filesystem")
+
+local OWNER = "fourkh"
+local REPO = "auto_bees"
+local DEFAULT_BRANCH = "gtnh-bees/field-fixes-dec-2026"
+local UPDATER_PATH = "/tmp/gtnh_bees_update.lua"
+local TOKEN_FILE = "/etc/github_token"
+local MAX_BYTES = 1024 * 1024
+
+local function trim(value)
+  return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function read_token()
+  local handle = io.open(TOKEN_FILE, "r")
+  if not handle then return nil end
+  local value = trim(handle:read("*a"))
+  handle:close()
+  if value == "" then return nil end
+  return value
+end
+
+local function parse_args(argv)
+  local branch = DEFAULT_BRANCH
+  local forwarded = {}
+  for _, value in ipairs(argv or {}) do
+    local supplied = value:match("^%-%-branch=(.+)$")
+    if supplied then
+      branch = supplied
+      forwarded[#forwarded + 1] = value
+    elseif value == "--help" or value == "-h" then
+      print("Usage: update_bot [--branch=NAME] [updater options]")
+      print("Default branch: " .. DEFAULT_BRANCH)
+      return nil, true
+    else
+      forwarded[#forwarded + 1] = value
+    end
+  end
+  return branch, false, forwarded
+end
+
+local function download(url, token)
+  local internet = component.internet
+  if not internet then return nil, "internet component is unavailable" end
+
+  local headers = {
+    ["User-Agent"] = "OpenComputers-Updater-Bootstrap",
+    ["Cache-Control"] = "no-cache",
+  }
+  if token then headers["Authorization"] = "token " .. token end
+
+  local ok, request, request_err = pcall(internet.request, url, nil, headers)
+  if not ok then return nil, "request error: " .. tostring(request) end
+  if not request then return nil, "request failed: " .. tostring(request_err) end
+
+  local function close()
+    pcall(function() request.close() end)
+  end
+
+  local started = computer.uptime()
+  if request.finishConnect then
+    while true do
+      local connected, reason = request.finishConnect()
+      if connected == true then break end
+      if reason then close(); return nil, "connection failed: " .. tostring(reason) end
+      if computer.uptime() - started > 20 then
+        close()
+        return nil, "connection timeout"
+      end
+      computer.pullSignal(0.05)
+    end
+  end
+
+  local response_ok, code, message = pcall(request.response)
+  if not response_ok then
+    close()
+    return nil, "HTTP response error: " .. tostring(code)
+  end
+  if type(code) ~= "number" then
+    close()
+    return nil, "invalid HTTP response: " .. tostring(code) .. " " .. tostring(message)
+  end
+  if code ~= 200 then
+    close()
+    return nil, "HTTP " .. tostring(code) .. " " .. tostring(message or "")
+  end
+
+  local chunks, total = {}, 0
+  local idle_since = computer.uptime()
+  while true do
+    local read_ok, chunk, read_err = pcall(request.read, 8192)
+    if not read_ok then
+      close()
+      return nil, "read error: " .. tostring(chunk)
+    end
+    if chunk == nil then
+      if read_err then
+        close()
+        return nil, "read failed: " .. tostring(read_err)
+      end
+      break
+    end
+    if type(chunk) ~= "string" then
+      close()
+      return nil, "invalid response data"
+    end
+    if #chunk > 0 then
+      total = total + #chunk
+      if total > MAX_BYTES then
+        close()
+        return nil, "updater exceeds size limit"
+      end
+      chunks[#chunks + 1] = chunk
+      idle_since = computer.uptime()
+    elseif computer.uptime() - idle_since > 20 then
+      close()
+      return nil, "download timeout"
+    else
+      computer.pullSignal(0.05)
+    end
+  end
+
+  close()
+  local body = table.concat(chunks)
+  if body == "" then return nil, "downloaded updater is empty" end
+  if not body:find("local function main", 1, true) then
+    return nil, "downloaded file does not look like the expected updater"
+  end
+  return body
+end
+
+local function main(argv)
+  local branch, help, forwarded = parse_args(argv)
+  if help then return true end
+
+  local url = string.format(
+    "https://raw.githubusercontent.com/%s/%s/%s/update.lua",
+    OWNER, REPO, branch
+  )
+  print("=== gtnh-bees updater bootstrap ===")
+  print("Branch: " .. branch)
+  print("Downloading fresh updater ...")
+
+  local body, err = download(url, read_token())
+  if not body then
+    print("Bootstrap failed: " .. tostring(err))
+    return nil
+  end
+
+  local handle, open_err = io.open(UPDATER_PATH, "wb")
+  if not handle then
+    print("Cannot write " .. UPDATER_PATH .. ": " .. tostring(open_err))
+    return nil
+  end
+  local write_ok, write_err = handle:write(body)
+  local close_ok, close_err = handle:close()
+  if not write_ok or close_ok == nil or close_ok == false then
+    pcall(fs.remove, UPDATER_PATH)
+    print("Cannot save updater: " .. tostring(write_err or close_err))
+    return nil
+  end
+
+  print("Updater downloaded (" .. #body .. " bytes). Starting ...")
+  local chunk, load_err = loadfile(UPDATER_PATH)
+  if not chunk then
+    print("Cannot load downloaded updater: " .. tostring(load_err))
+    return nil
+  end
+
+  local ok, result, failure = pcall(chunk, (table.unpack or unpack)(forwarded))
+  if not ok then
+    print("Updater crashed: " .. tostring(result))
+    return nil
+  end
+  if result == nil then
+    print("Updater failed: " .. tostring(failure))
+    return nil
+  end
+  return true
+end
+
+local ok, result = pcall(main, {...})
+if not ok then
+  print("BOOTSTRAP ERROR: " .. tostring(result))
+elseif result == nil then
+  print("Update was not started.")
+end
