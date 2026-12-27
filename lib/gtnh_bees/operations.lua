@@ -254,8 +254,8 @@ function Operations:optional_imprint(uid,target_explicit)
       generation,self.limits.imprint,tostring(current.active),tostring(current.inactive)))
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid,self.archive_size)
     if not donor then return nil,"imprint donor selection failed after "..(generation-1).." generation(s): "..tostring(donor_score),true end
-    if donor_score.donor_alleles_total<=0 then
-      return nil,"imprint stopped: no eligible drone can contribute any of the six template trait alleles; breeding cannot improve the selected genome",true
+    if donor_score.donor_alleles_total<=0 and donor_score.donor_species<=0 then
+      return nil,"imprint stopped: no eligible drone can contribute either a target-species allele or any of the six template trait alleles",true
     end
     self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected template alleles offspring %.2f/12 (donor %.2f/6); weakest locus %.2f/2; exact six-locus probability %.4f%%",
       donor.slot,uid,donor_score.species*100,donor_score.alleles_total,
