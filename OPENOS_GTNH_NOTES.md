@@ -47,8 +47,10 @@ These are upstream OpenComputers API references, not guarantees about every GTNH
   - Documents `transferItem(sourceSide, sinkSide, count, sourceSlot, sinkSlot)` and `getSlotStackSize`.
 - OpenComputers 1.7.10 OpenOS install script: https://github.com/MightyPirates/OpenComputers/blob/master-MC1.7.10/src/main/resources/assets/opencomputers/loot/openos/bin/install.lua
   - Uses `computer.freeMemory()` and yields with `os.sleep(0)` when memory is low, rather than calling `collectgarbage()`.
-- Computer API: https://github.com/MightyPirates/OpenComputers/wiki/API-Computer
-  - Documents `computer.freeMemory()`.
+- Computer API: https://ocdoc.cil.li/api:computer
+  - Documents both `computer.freeMemory()` and `computer.totalMemory()` in bytes.
+- OpenComputers runtime overview: https://ocdoc.cil.li/start
+  - Documents the VM's forced yielding / regular yield behavior and pause/resume model.
 
 ## Maintenance policy
 
