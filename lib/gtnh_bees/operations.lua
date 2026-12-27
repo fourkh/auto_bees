@@ -59,12 +59,15 @@ function Operations:recover()
 end
 
 function Operations:reconcile(scan)
+  local prepared_snapshot
   if scan and self.adapter.prepare_storage then
     self.safety_state="unknown"
-    local prepared,prepare_err=self.adapter:prepare_storage()
+    local prepared,prepare_err,verified_snapshot=self.adapter:prepare_storage()
     if not prepared then return nil,"storage analysis failed; run stopped safely: "..tostring(prepare_err) end
+    prepared_snapshot=verified_snapshot
   end
-  local snapshot,err=self.adapter:snapshot_storage()
+  local snapshot,err=prepared_snapshot,nil
+  if not snapshot then snapshot,err=self.adapter:snapshot_storage() end
   if not snapshot then return nil,"bee-storage inventory failed: "..tostring(err) end
   if not util.finite_integer(snapshot.size,1)or not util.finite_integer(snapshot.reserved_slot,1,snapshot.size)then return nil,"bee-storage inventory returned a non-finite size or reserved slot"end
   self.safety_state="known_safe"
