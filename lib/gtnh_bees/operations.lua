@@ -223,9 +223,11 @@ function Operations:optional_imprint(uid)
       if not current then return nil,"imprint target princess can no longer be identified in ordinary storage: "..tostring(lineage_err),false end
     else
       local princesses=Inventory.find(snapshot,function(bee)return bee.caste=="princess" end)
-      if #princesses~=1 then
-        return nil,"imprint requires exactly one ordinary working princess; found "..tostring(#princesses),true
+      if #princesses<1 then
+        return nil,"imprint requires at least one ordinary working princess; found 0",true
       end
+      -- Inventory.find sorts by slot; use the first available princess as
+      -- the single working lineage for this imprint run.
       current=princesses[1]
       -- The selected UID is the breeding goal, not a requirement on the
       -- current princess. A non-target princess can recover the target through
