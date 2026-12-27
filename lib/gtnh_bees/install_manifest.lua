@@ -12,6 +12,7 @@ local pinned={
   ["lib/gtnh_bees/hardware.lua"]={size=31291,sha256="9544d232526e8ad2603bf5ea95d5a9d460c60e72d34471eb332537c41e028ede"},
   ["lib/gtnh_bees/identity.lua"]={size=2820,sha256="7c2d571640b7025ba6c40348f11fd985f5a37db6a7d814dd01777b75b13a0613"},
   ["lib/gtnh_bees/inventory.lua"]={size=7623,sha256="094b604c5fc91ce2efa3045b360349ee06b04ede476a48c6e042e8966a205aeb"},
+  ["lib/gtnh_bees/imprint.lua"]={size=3696,sha256="79307aa6b20f96f84e9d12aa6e852f04bdaaf5d2a5c9e14a7c144aaabab9bf5f"},
   ["lib/gtnh_bees/main.lua"]={size=2504,sha256="e4809b34cba2f19ba68294515846b0f2e9e6b373c6427276dc5d7e06666c32a5"},
   ["lib/gtnh_bees/menu.lua"]={size=4142,sha256="8f4019c8be61ccb1a6368f5ccbc64a7af9f4a0e40affc14bd9397cee190a2422"},
   ["lib/gtnh_bees/official_driver.lua"]={size=28474,sha256="06c7583c9877ef1e7723ae6ba548f3374a2cd8d1bcfeed64f3403826dc17503d"},
@@ -23,7 +24,7 @@ local pinned={
   ["lib/gtnh_bees/util.lua"]={size=2120,sha256="1ca3a14769012fed5e62235828406aaafaab3586095e666ee5724a7ffbd47836"}
 }
 local shared={"util.lua","identity.lua","bounded.lua","component_call.lua","inventory.lua","foundation.lua"}
-local computer={"catalog.lua","planner.lua","command.lua","menu.lua","config.lua","transaction.lua","hardware.lua","operations.lua","application.lua","official_driver.lua","main.lua"}
+local computer={"catalog.lua","planner.lua","command.lua","menu.lua","config.lua","transaction.lua","hardware.lua","operations.lua","application.lua","official_driver.lua","imprint.lua","main.lua"}
 local robot={"robot_service.lua","robot_main.lua"}
 local function entry(base,source,destination)
   local pin=assert(pinned[source],"release manifest pin missing for "..source)
