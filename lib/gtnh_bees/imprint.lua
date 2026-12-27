@@ -121,7 +121,7 @@ function M.rank(snapshot,princess,template,target_uid,archive_minimum)
     if princess_is_pure_target then
       return nil,"no scanned ordinary drone is available for the pure target princess"
     end
-    return nil,"no scanned ordinary drone carries target species allele "..target_uid.." for the hybrid princess"
+    return nil,"no eligible scanned ordinary drone carries target species allele "..target_uid.." for the current princess"
   end
   return best.bee,best,ranked
 end
