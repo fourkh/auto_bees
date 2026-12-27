@@ -546,16 +546,19 @@ function Adapter:snapshot_storage()
 end
 
 function Adapter:separate_template_excess(expected_count, template, snapshot)
-  if not util.finite_integer(expected_count,1) or type(template)~="table" then
+  if not util.finite_integer(expected_count,0) or (expected_count>0 and type(template)~="table") then
     return nil,"reserved template baseline is invalid"
   end
   local role=self.config.roles.bee_storage
   local raw,read_err=self:raw_stack("bee_storage",role.reserved_slot)
   if read_err then return nil,read_err end
-  if not raw then return nil,"reserved template slot became empty" end
+  if not raw then
+    if expected_count==0 then return true end
+    return nil,"reserved template slot became empty"
+  end
   local current,decode_err=self:decode(raw,{role="bee_storage",slot=role.reserved_slot})
-  if not current then return nil,"reserved template cannot be decoded: "..tostring(decode_err) end
-  if not Inventory.stack_compatible(current,template) then
+  if not current then return nil,"reserved template/output cannot be decoded: "..tostring(decode_err) end
+  if expected_count>0 and not Inventory.stack_compatible(current,template) then
     return nil,"reserved template identity changed while Item Conduit was returning scanned bees"
   end
   local count,count_err=physical_count(raw)
@@ -576,14 +579,14 @@ function Adapter:separate_template_excess(expected_count, template, snapshot)
       if not occupied then destination=slot;break end
     end
   end
-  if not destination then return nil,"no ordinary bee_storage slot is free to separate output from reserved template stack" end
+  if not destination then return nil,"no ordinary bee_storage slot is free to separate output from reserved template slot" end
   local moved,move_err=self:transfer_verified("bee_storage",role.reserved_slot,"bee_storage",destination,excess,"reserved_excess")
-  if moved~=excess then return nil,move_err or "could not separate scanner output from reserved template stack" end
+  if moved~=excess then return nil,move_err or "could not separate scanner output from reserved template slot" end
 
   local stored,stored_err=self:raw_stack("bee_storage",destination)
   if stored_err then return nil,stored_err end
   if not stored or physical_count(stored)~=excess then
-    return nil,"separated template-identical output did not arrive in its ordinary storage slot"
+    return nil,"separated output did not arrive in its ordinary storage slot"
   end
   local output=util.copy(current)
   output.size=excess
@@ -591,16 +594,20 @@ function Adapter:separate_template_excess(expected_count, template, snapshot)
   output.slot=destination
   self:remember("bee_storage",destination,stored,output)
   if type(snapshot)=="table" then
-    for _,entry in ipairs(snapshot.bees or {}) do
-      if entry.slot==role.reserved_slot then entry.size=expected_count end
+    for index=#(snapshot.bees or {}),1,-1 do
+      if snapshot.bees[index].slot==role.reserved_slot then
+        if expected_count==0 then table.remove(snapshot.bees,index)
+        else snapshot.bees[index].size=expected_count end
+      end
     end
     local bee,bee_err=Inventory.bee(output,{inventory="bee_storage",slot=destination})
     if not bee then return nil,bee_err end
     snapshot.bees[#snapshot.bees+1]=bee
   end
-  print("[Scanner] Separated "..excess.." template-identical output bee(s) from reserved slot")
+  print("[Scanner] Moved "..excess.." output bee(s) out of reserved template slot")
   return true,destination
 end
+
 
 local function return_options(options)
   if options == nil then return {} end
