@@ -250,12 +250,12 @@ function Operations:optional_imprint(uid)
       generation,self.limits.imprint,tostring(current.active),tostring(current.inactive)))
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
     if not donor then return nil,"imprint donor selection failed after "..(generation-1).." generation(s): "..tostring(donor_score),true end
-    if donor_score.alleles_total<=0 then
-      return nil,"imprint stopped: no eligible drone can transmit any of the six template trait alleles to the current princess; breeding cannot improve the selected genome",true
+    if donor_score.donor_alleles_total<=0 then
+      return nil,"imprint stopped: no eligible drone can contribute any of the six template trait alleles; breeding cannot improve the selected genome",true
     end
-    self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected template alleles %.2f/12; weakest locus %.2f/2; exact six-locus probability %.4f%%",
+    self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected template alleles offspring %.2f/12 (donor %.2f/6); weakest locus %.2f/2; exact six-locus probability %.4f%%",
       donor.slot,uid,donor_score.species*100,donor_score.alleles_total,
-      donor_score.minimum_alleles,donor_score.joint*100))
+      donor_score.donor_alleles_total,donor_score.minimum_alleles,donor_score.joint*100))
     local catalog,catalog_err=self:catalog()
     if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
     local mutation_risks,blocked_mutations=imprint_mutation_risks(catalog,current,donor)
