@@ -33,50 +33,51 @@ local function integer(value)
   return util.finite_integer(value,1)
 end
 
-local temperature_levels = { icy=1, cold=2, normal=3, warm=4, hot=5, hell=6 }
+local temperature_levels = { icy=1, cold=2, normal=3, warm=4, hot=5, hell=6, hellish=6 }
 local humidity_levels = { arid=1, normal=2, damp=3 }
 
 local function climate_level(levels, value)
   if type(value) ~= "string" then return nil end
-  return levels[value:lower():gsub("%s+", "")]
+  local key=value:lower():gsub("[%s_%-]+", "")
+  return levels[key]
 end
 
 local function tolerance_bounds(value)
   if type(value) ~= "string" then return 0, 0 end
-  local text = value:upper():gsub("%s+", "")
-  if text == "" or text == "NONE" then return 0, 0 end
-  local kind, amount = text:match("^(UP|DOWN|BOTH)[_%-]?(%d+)$")
-  if not kind then return 0, 0 end
-  amount = tonumber(amount) or 0
-  if kind == "UP" then return 0, amount end
-  if kind == "DOWN" then return amount, 0 end
-  return amount, amount
+  local text=value:upper():gsub("%s+", "")
+  if text=="" or text=="NONE" then return 0,0 end
+  local kind,amount=text:match("^([A-Z]+)[_%-]?(%d+)$")
+  amount=tonumber(amount)
+  if not amount or (kind~="UP" and kind~="DOWN" and kind~="BOTH") then return 0,0 end
+  if kind=="UP" then return 0,amount end
+  if kind=="DOWN" then return amount,0 end
+  return amount,amount
 end
 
 local function tolerance_width(value)
-  local down, up = tolerance_bounds(value)
-  return down + up
+  local down,up=tolerance_bounds(value)
+  return down+up
 end
 
 local function allele_climate(allele)
-  if type(allele) ~= "table" then return nil, nil end
-  local species = type(allele.species) == "table" and allele.species or nil
-  local temperature = (species and species.temperature) or allele.temperature
-  local humidity = (species and species.humidity) or allele.humidity
-  return temperature, humidity
+  if type(allele)~="table" then return nil,nil end
+  local species=type(allele.species)=="table" and allele.species or nil
+  return (species and species.temperature) or allele.temperature,
+    (species and species.humidity) or allele.humidity
 end
 
-local function bee_allele(target)
-  if type(target) ~= "table" then return nil end
-  if type(target.genome) == "table" then
-    local genome = target.genome
-    if type(genome.active) == "table" then return genome.active end
-    if type(genome.inactive) == "table" then return genome.inactive end
-    return nil
+local function bee_alleles(target)
+  if type(target)~="table" then return {} end
+  local genome=type(target.genome)=="table" and target.genome or nil
+  if genome then
+    local out={}
+    if type(genome.active)=="table" then out[#out+1]=genome.active end
+    if type(genome.inactive)=="table" then out[#out+1]=genome.inactive end
+    return out
   end
-  if type(target.active) == "table" then return target.active end
-  if target.temperatureTolerance ~= nil or target.speed ~= nil or target.species ~= nil then return target end
-  return nil
+  if type(target.active)=="table" then return {target.active} end
+  if target.temperatureTolerance~=nil or target.speed~=nil or target.species~=nil then return {target} end
+  return {}
 end
 
 local function bee_species_name(allele)
@@ -112,33 +113,33 @@ function Adapter:get_hive_climate()
 end
 
 function Adapter:climate_allowed(target)
-  local allele = bee_allele(target)
-  if not allele then return true, nil end
-  local base_temperature, base_humidity = allele_climate(allele)
-  local hive = self:get_hive_climate()
-
-  local base_temp_level = climate_level(temperature_levels, base_temperature)
-  local hive_temp_level = climate_level(temperature_levels, hive.temperature)
-  if base_temp_level and hive_temp_level then
-    local down, up = tolerance_bounds(allele.temperatureTolerance)
-    if hive_temp_level < base_temp_level - down or hive_temp_level > base_temp_level + up then
-      return false, string.format("hive temperature %s is outside %s tolerance %s (species %s)",
-        tostring(hive.temperature), tostring(allele.temperatureTolerance or "NONE"), tostring(base_temperature),
-        tostring(bee_species_name(allele) or "unknown"))
+  local alleles=bee_alleles(target)
+  if #alleles==0 then return true,nil end
+  local hive=self:get_hive_climate()
+  for index,allele in ipairs(alleles) do
+    local base_temperature,base_humidity=allele_climate(allele)
+    local base_temp=climate_level(temperature_levels,base_temperature)
+    local hive_temp=climate_level(temperature_levels,hive.temperature)
+    if base_temp and hive_temp then
+      local down,up=tolerance_bounds(allele.temperatureTolerance)
+      if hive_temp<base_temp-down or hive_temp>base_temp+up then
+        return false,string.format("%s allele: hive temperature %s is outside tolerance %s around %s (species %s)",
+          index==1 and "active" or "inactive",tostring(hive.temperature),tostring(allele.temperatureTolerance or "NONE"),
+          tostring(base_temperature),tostring(bee_species_name(allele) or "unknown"))
+      end
+    end
+    local base_hum=climate_level(humidity_levels,base_humidity)
+    local hive_hum=climate_level(humidity_levels,hive.humidity)
+    if base_hum and hive_hum then
+      local down,up=tolerance_bounds(allele.humidityTolerance)
+      if hive_hum<base_hum-down or hive_hum>base_hum+up then
+        return false,string.format("%s allele: hive humidity %s is outside tolerance %s around %s (species %s)",
+          index==1 and "active" or "inactive",tostring(hive.humidity),tostring(allele.humidityTolerance or "NONE"),
+          tostring(base_humidity),tostring(bee_species_name(allele) or "unknown"))
+      end
     end
   end
-
-  local base_hum_level = climate_level(humidity_levels, base_humidity)
-  local hive_hum_level = climate_level(humidity_levels, hive.humidity)
-  if base_hum_level and hive_hum_level then
-    local down, up = tolerance_bounds(allele.humidityTolerance)
-    if hive_hum_level < base_hum_level - down or hive_hum_level > base_hum_level + up then
-      return false, string.format("hive humidity %s is outside %s tolerance %s (species %s)",
-        tostring(hive.humidity), tostring(allele.humidityTolerance or "NONE"), tostring(base_humidity),
-        tostring(bee_species_name(allele) or "unknown"))
-    end
-  end
-  return true, nil
+  return true,nil
 end
 
 function Adapter:note_climate_blocked(decoded, reason)
@@ -146,7 +147,7 @@ function Adapter:note_climate_blocked(decoded, reason)
   if self.climate_blocked_notified[key] then return end
   self.climate_blocked_notified[key] = true
   print("[Climate] " .. tostring(decoded and decoded.caste or "bee") .. " "
-    .. tostring((decoded and bee_species_name(bee_allele(decoded))) or (decoded and decoded.active) or "unknown")
+    .. tostring((decoded and bee_species_name(bee_alleles(decoded)[1])) or (decoded and decoded.active) or "unknown")
     .. " is incompatible with the hive (" .. tostring(reason or "hostile environment")
     .. "); left in bee_storage and skipped for this session")
 end
