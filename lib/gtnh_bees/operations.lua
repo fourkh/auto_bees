@@ -217,6 +217,7 @@ function Operations:optional_imprint(uid,target_explicit)
     end
     local template,template_err=Inventory.template(snapshot)
     if not template then return nil,template_err,true end
+    local reserve_minimum=self.archive_size
     if current then
       local lineage_err
       current,lineage_err=retained_princess(snapshot,current)
@@ -246,7 +247,6 @@ function Operations:optional_imprint(uid,target_explicit)
       -- a target-bearing drone in the next generation.
       local pure_count,pure_err=Inventory.pure_drone_count(snapshot,uid)
       if not pure_count then return nil,"cannot verify pure target-species recovery stock: "..tostring(pure_err),false end
-      local reserve_minimum=self.archive_size
       if pure_count<self.archive_size then
         local prompt="Only "..tostring(pure_count).." pure "..uid.." drones are available; configured archive threshold is "
           ..tostring(self.archive_size)..". Continue imprinting anyway? [y/N]"
