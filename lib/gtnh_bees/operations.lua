@@ -163,7 +163,8 @@ end
 
 function Operations:optional_imprint(uid)
   local current
-  local snapshot
+  -- Reuse the verified snapshot from the operation that selected this target.
+  local snapshot=self.adapter._last_snapshot
   for generation=1,self.limits.imprint do
     if not snapshot then
       local snapshot_err
