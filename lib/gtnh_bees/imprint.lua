@@ -49,17 +49,32 @@ local function better(a,b)
   return a.bee.slot<b.bee.slot
 end
 
-function M.rank(snapshot,princess,template,target_uid)
+function M.rank(snapshot,princess,template,target_uid,archive_minimum)
   if type(snapshot)~="table" or type(princess)~="table" or type(template)~="table" then
     return nil,"imprint ranking lacks a verified snapshot or parent genome"
   end
   local template_uid=template.active
   local allowed={[target_uid]=true,[template_uid]=true}
+  local pure_counts={[target_uid]=0,[template_uid]=0}
+  for _,bee in ipairs(snapshot.bees or{})do
+    if bee.caste=="drone" and bee.slot~=snapshot.reserved_slot and bee.active==bee.inactive
+      and pure_counts[bee.active]~=nil then
+      pure_counts[bee.active]=pure_counts[bee.active]+(bee.size or 0)
+    end
+  end
+  local has_target=princess.active==target_uid or princess.inactive==target_uid
+  local has_template=princess.active==template_uid or princess.inactive==template_uid
   local best,ranked=nil,{}
   for _,bee in ipairs(snapshot.bees or{})do
     if bee.slot~=snapshot.reserved_slot and bee.caste=="drone" and bee.scanned==true
       and bee.inventory=="bee_storage" and bee.size and bee.size>0
       and allowed[bee.active] and allowed[bee.inactive] then
+      local pure_protected=false
+      if target_uid~=template_uid and bee.active==bee.inactive then
+        if bee.active==target_uid and has_target and pure_counts[target_uid]<=(archive_minimum or 0) then pure_protected=true end
+        if bee.active==template_uid and has_template and pure_counts[template_uid]<=(archive_minimum or 0) then pure_protected=true end
+      end
+      if not pure_protected then
       local species=pair_probability(princess,bee,"species",target_uid,template_uid)
       -- Chromosome.inheritChromosome randomizes primary/secondary order.
       if target_uid~=template_uid then species=species*0.5 end
@@ -77,6 +92,7 @@ function M.rank(snapshot,princess,template,target_uid)
       local item={bee=bee,species=species,product=product,joint=species*product,minimum=minimum,total=total,count=bee.size,traits=per_trait}
       ranked[#ranked+1]=item
       if better(item,best)then best=item end
+      end
     end
   end
   table.sort(ranked,function(a,b)return better(a,b)end)
