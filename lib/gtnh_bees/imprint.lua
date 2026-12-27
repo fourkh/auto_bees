@@ -41,12 +41,12 @@ end
 
 local function better(a,b)
   if not b then return true end
-  -- Preserve the princess's target species before optimizing the six
-  -- independent loci. The joint all-six probability is an endpoint metric,
-  -- not a useful primary ranking: one impossible locus would make it zero
-  -- even when the cross can improve the other five.
-  if a.species~=b.species then return a.species>b.species end
-  if a.minimum~=b.minimum then return a.minimum>b.minimum end
+  -- First maximize the expected number of template alleles in the offspring.
+  -- Species purity is deliberately secondary: a pure princess may be crossed
+  -- with a pure non-target drone to improve traits, then crossed back later.
+  if a.alleles_total~=b.alleles_total then return a.alleles_total>b.alleles_total end
+  if a.minimum_alleles~=b.minimum_alleles then return a.minimum_alleles>b.minimum_alleles end
+  if a.species_alleles~=b.species_alleles then return a.species_alleles>b.species_alleles end
   if a.total~=b.total then return a.total>b.total end
   if a.product~=b.product then return a.product>b.product end
   if a.count~=b.count then return a.count>b.count end
@@ -57,35 +57,63 @@ function M.rank(snapshot,princess,template,target_uid)
   if type(snapshot)~="table" or type(princess)~="table" or type(template)~="table" then
     return nil,"imprint ranking lacks a verified snapshot or parent genome"
   end
+  local princess_has_target=princess.active==target_uid or princess.inactive==target_uid
+  if not princess_has_target then
+    return nil,"working princess no longer carries target species allele "..target_uid
+  end
+  local princess_is_pure=princess.active==target_uid and princess.inactive==target_uid
   local best,ranked=nil,{}
   for _,bee in ipairs(snapshot.bees or{})do
-    if bee.slot~=snapshot.reserved_slot and bee.caste=="drone" and bee.scanned==true
-      and bee.inventory=="bee_storage" and bee.size and bee.size>0
-      and (bee.active==target_uid or bee.inactive==target_uid) then
-      -- Both parents must transmit the target species allele to produce a
-      -- pure target-species offspring. Template species is irrelevant here.
-      local species=transmission_probability(princess,"species",target_uid)
-        * transmission_probability(bee,"species",target_uid)
-      -- Chromosome.inheritChromosome randomizes primary/secondary order.
+    local carries_target=bee.active==target_uid or bee.inactive==target_uid
+    -- A hybrid princess must mate with a drone carrying the target species.
+    -- A pure target princess may use any drone, including a pure non-target
+    -- drone, while improving the six trait loci.
+    local species_compatible=princess_is_pure or carries_target
+    if species_compatible and bee.slot~=snapshot.reserved_slot and bee.caste=="drone" and bee.scanned==true
+      and bee.inventory=="bee_storage" and bee.size and bee.size>0 then
+      local princess_target=transmission_probability(princess,"species",target_uid)
+      local drone_target=transmission_probability(bee,"species",target_uid)
+      local species=princess_target*drone_target
+      local species_alleles=princess_target+drone_target
       local product,minimum,total=1,1,0
-      local per_trait={}
+      local alleles_total,minimum_alleles=0,2
+      local per_trait,per_trait_alleles={},{}
       for _,field in ipairs(traits)do
         local t1,t2=allele(template,"active",field),allele(template,"inactive",field)
         if t1==nil or t2==nil then return nil,"template is missing selected allele '"..field.."'" end
         local probability=pair_probability(princess,bee,field,t1,t2)
+        local p1a=transmission_probability(princess,field,t1)
+        local p2a=transmission_probability(bee,field,t1)
+        local allele_score
+        if util.deep_equal(t1,t2) then
+          allele_score=p1a+p2a
+        else
+          local p1b=transmission_probability(princess,field,t2)
+          local p2b=transmission_probability(bee,field,t2)
+          allele_score=p1a+p1b+p2a+p2b
+        end
         per_trait[field]=probability
+        per_trait_alleles[field]=allele_score
         product=product*probability
         if probability<minimum then minimum=probability end
         total=total+probability
+        alleles_total=alleles_total+allele_score
+        if allele_score<minimum_alleles then minimum_alleles=allele_score end
       end
-      local item={bee=bee,species=species,product=product,joint=species*product,minimum=minimum,total=total,count=bee.size,traits=per_trait}
+      local item={bee=bee,species=species,species_alleles=species_alleles,
+        product=product,joint=species*product,minimum=minimum,total=total,
+        alleles_total=alleles_total,minimum_alleles=minimum_alleles,
+        count=bee.size,traits=per_trait,trait_alleles=per_trait_alleles}
       ranked[#ranked+1]=item
       if better(item,best)then best=item end
     end
   end
   table.sort(ranked,function(a,b)return better(a,b)end)
-  if not best or best.species<=0 then
-    return nil,"no ordinary drone carries the target species allele "..target_uid.." and can produce a pure target-species offspring"
+  if not best then
+    if princess_is_pure then
+      return nil,"no scanned ordinary drone is available for the pure target princess"
+    end
+    return nil,"no scanned ordinary drone carries target species allele "..target_uid.." for the hybrid princess"
   end
   return best.bee,best,ranked
 end
