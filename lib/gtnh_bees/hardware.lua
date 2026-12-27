@@ -486,6 +486,7 @@ local function storage_snapshot(self, blocked_storage_slot, protect_non_bees)
 
   local snapshot = {size=size, reserved_slot=role.reserved_slot, bees={}}
   for slot = 1, size do
+    if slot%15==0 then collectgarbage("step",16) end
     local raw, err = self:raw_stack("bee_storage", slot)
     if err then return nil, err end
     if slot == blocked_storage_slot then
@@ -719,6 +720,7 @@ function Adapter:prepare_storage()
   local function pending_state()
     local pending,selected=0,nil
     for slot=1,size do
+      if slot%15==0 then collectgarbage("step",16) end
       local raw,err=self:raw_stack("bee_storage",slot)
       if err then return nil,nil,err end
       if raw then
@@ -818,6 +820,7 @@ function Adapter:sort_clean_storage(options)
   local entries, owned_pure = {}, {}
   local total_bees = 0
   for slot = 1, size do
+    if slot%15==0 then collectgarbage("step",16) end
     if slot ~= storage.reserved_slot then
       local raw, raw_err = self:raw_stack("bee_storage", slot)
       if raw_err then return nil, raw_err end
