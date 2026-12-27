@@ -701,7 +701,32 @@ function M.convert_generation(adapter,uid,princess,drone,limit)
   for _,bee in ipairs(result.outputs or {}) do if bee.caste=="princess" then princess_outputs[#princess_outputs+1]=bee end end
   if #princess_outputs==1 then result.retained_princess=util.copy(princess_outputs[1]) end
   local retained=result.retained_princess
-  local exact_retained=retained and retained.inventory=="bee_storage" and positive_integer(retained.slot) and retained.size==1
+  local exact_retained=retained and retained.inventory=="bee_storage" and positive_integer(retained.slot)
+    and retained.slot~=adapter.config.roles.bee_storage.reserved_slot and retained.size==1
+  if not exact_retained and #princess_outputs==1 then
+    local storage=adapter.config.roles.bee_storage
+    local size=adapter:invoke(storage.address,"getInventorySize",storage.side)
+    if positive_integer(size) then
+      for slot=1,size do
+        if slot~=storage.reserved_slot then
+          local raw=adapter:raw_stack("bee_storage",slot)
+          if raw then
+            local candidate=M.inspect_stack(raw,{role="bee_storage",slot=slot},adapter)
+            if candidate and candidate.caste=="princess" and candidate.size==1
+              and candidate.active==princess_outputs[1].active and candidate.inactive==princess_outputs[1].inactive
+              and Inventory.genome_equal(candidate,princess_outputs[1]) then
+              candidate.inventory="bee_storage"
+              candidate.slot=slot
+              result.retained_princess=candidate
+              retained=candidate
+              exact_retained=true
+              break
+            end
+          end
+        end
+      end
+    end
+  end
   result.converted=#princess_outputs==1 and princess_outputs[1].active==uid and Inventory.genome_equal(princess_outputs[1],drone)
   result.complete=result.complete==true and result.converted
   if not exact_retained then
