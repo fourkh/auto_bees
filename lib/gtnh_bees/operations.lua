@@ -209,9 +209,19 @@ function Operations:optional_imprint(uid)
       current,lineage_err=retained_princess(snapshot,current)
       if not current then return nil,"imprint target princess can no longer be identified in ordinary storage: "..tostring(lineage_err),false end
     else
-      local princesses=Inventory.find(snapshot,function(bee)return bee.caste=="princess" and bee.active==uid end)
+      local princesses=Inventory.find(snapshot,function(bee)return bee.caste=="princess" end)
+      if #princesses~=1 then
+        return nil,"imprint requires exactly one ordinary working princess; found "..tostring(#princesses),true
+      end
       current=princesses[1]
+      if current.active~=uid then
+        return nil,"the single working princess active species does not match the selected imprint target "..uid,true
+      end
     end
+    local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
+    if not donor then return nil,"imprint donor selection failed: "..tostring(donor_score),true end
+    self.notify(string.format("[Imprint] Selected donor slot %d: target-species %.2f%%, all-seven-traits %.4f%%, weakest-trait %.2f%%",
+      donor.slot,donor_score.species*100,donor_score.product*100,donor_score.minimum*100))
     -- Consume exactly one physical drone from the reserved template stack.
     if not current then return nil,"no eligible ordinary target princess for "..uid,true end
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
@@ -375,7 +385,6 @@ function Operations:complete(options)
 
   local last_reported_target
   for _=1,self.limits.progress do
-    collectgarbage("step",64)
     local snapshot,snapshot_err=reconcile_archives()
     if not snapshot then return nil,snapshot_err end
     queue_completed_imprints()
