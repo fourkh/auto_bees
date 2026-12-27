@@ -181,27 +181,10 @@ function Operations:optional_imprint(uid)
       local princesses=Inventory.find(snapshot,function(bee)return bee.caste=="princess" and bee.active==uid end)
       current=princesses[1]
     end
-    local donors=Inventory.find(snapshot,function(bee)return bee.caste=="drone" and Inventory.genome_equal(bee,template) end)
-    local donor
-    local archive_counts={}
-    for _,candidate in ipairs(donors)do
-      if Inventory.is_pure_drone(candidate)then
-        local count=archive_counts[candidate.active]
-        if count==nil then
-          local count_err
-          count,count_err=archive_count(snapshot,candidate.active)
-          if not count then return nil,count_err,false end
-          archive_counts[candidate.active]=count
-        end
-        local at_archive_minimum=count==self.archive_size
-        if not at_archive_minimum then donor=candidate;break end
-      else donor=candidate;break end
-    end
+    -- The reserved slot is a stack of template drones. Consume exactly one
+    -- physical drone per generation; ordinary drones remain available for selection.
+    local donor=template
     if not current then return nil,"no eligible ordinary target princess for "..uid,true end
-    if not donor then
-      local detail=#donors>0 and "; matching drones are protected archive stock with no surplus" or "; reserved template was not moved"
-      return nil,"no eligible ordinary template-equivalent donor drone for "..uid..detail,true
-    end
     self.safety_state="unknown"
     local value,err=self.adapter:imprint_one(uid,template,current,donor)
     if not value then return nil,"imprint for "..uid.." returned no safety attestation: "..tostring(err),false end
