@@ -49,14 +49,14 @@ end
 local function mapped_condition(identity_value, mappings)
   if type(mappings)~="table" then return nil,"condition mappings are malformed" end
   local rule=rawget(mappings,identity_value)
-  if rule==nil then return {identity=identity_value,description=identity_value,satisfied=false} end
+  if rule==nil then return {identity=identity_value,description=identity_value,satisfied=false,known=false} end
   if type(rule)~="table" then return nil,"condition mapping for '"..identity_value.."' is malformed" end
   local policy=rawget(rule,"policy")
-  if policy=="satisfied" then return {identity=identity_value,description=identity_value,satisfied=true} end
-  if policy=="unmet" then return {identity=identity_value,description=identity_value,satisfied=false} end
+  if policy=="satisfied" then return {identity=identity_value,description=identity_value,satisfied=true,known=true} end
+  if policy=="unmet" then return {identity=identity_value,description=identity_value,satisfied=false,known=true} end
   local foundation=rawget(rule,"foundation")
   if policy=="foundation" and type(foundation)=="string" then
-    return {identity=identity_value,description=identity_value,satisfied=false,foundation=foundation}
+    return {identity=identity_value,description=identity_value,satisfied=false,known=true,foundation=foundation}
   end
   return nil,"condition mapping for '"..identity_value.."' has no validated satisfaction policy"
 end
