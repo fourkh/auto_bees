@@ -36,6 +36,7 @@ local FILES = {
   ["lib/gtnh_bees/installer.lua"]      = LIB_DIR .. "/installer.lua",
   ["lib/gtnh_bees/install_manifest.lua"] = LIB_DIR .. "/install_manifest.lua",
   ["lib/gtnh_bees/inventory.lua"]      = LIB_DIR .. "/inventory.lua",
+  ["lib/gtnh_bees/imprint.lua"]         = LIB_DIR .. "/imprint.lua",
   ["lib/gtnh_bees/main.lua"]           = LIB_DIR .. "/main.lua",
   ["lib/gtnh_bees/menu.lua"]           = LIB_DIR .. "/menu.lua",
   ["lib/gtnh_bees/official_driver.lua"] = LIB_DIR .. "/official_driver.lua",
