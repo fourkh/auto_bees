@@ -108,7 +108,7 @@ function M.rank(snapshot,princess,template,target_uid,archive_minimum)
         donor_alleles_total=donor_alleles_total+donor_allele_score
         if allele_score<minimum_alleles then minimum_alleles=allele_score end
       end
-      local item={bee=bee,species=species,species_alleles=species_alleles,
+      local item={bee=bee,species=species,donor_species=drone_target,species_alleles=species_alleles,
         product=product,joint=species*product,minimum=minimum,total=total,
         alleles_total=alleles_total,donor_alleles_total=donor_alleles_total,
         minimum_alleles=minimum_alleles,count=bee.size,traits=per_trait,trait_alleles=per_trait_alleles}
