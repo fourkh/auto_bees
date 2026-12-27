@@ -37,7 +37,7 @@ function Main.run(argv, dependencies)
   dependencies = dependencies or {}
   local command, err = Command.parse(argv)
   if not command then (dependencies.output or print)("Argument error: " .. err); return nil, err end
-  local app = Application.new(dependencies.factory or factory, dependencies.output, dependencies.pause)
+  local app = Application.new(dependencies.factory or factory, dependencies.output, dependencies.pause, dependencies.confirm)
   if command.name == "menu" then
     local Menu = require("gtnh_bees.menu")
     return Menu.run(function(choice) return app:execute(choice) end, dependencies.menu_runtime)
