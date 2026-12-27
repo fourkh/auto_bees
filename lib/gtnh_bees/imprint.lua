@@ -77,7 +77,6 @@ function M.rank(snapshot,princess,template,target_uid,archive_minimum)
       if not pure_protected then
       local species=pair_probability(princess,bee,"species",target_uid,template_uid)
       -- Chromosome.inheritChromosome randomizes primary/secondary order.
-      if target_uid~=template_uid then species=species*0.5 end
       local product,minimum,total=1,1,0
       local per_trait={}
       for _,field in ipairs(traits)do
