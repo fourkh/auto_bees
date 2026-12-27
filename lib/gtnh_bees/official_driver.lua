@@ -785,7 +785,7 @@ end
 function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   local reserved_slot=adapter.config.roles.bee_storage.reserved_slot
   print("[Target: " .. species_label(adapter, uid) .. "]")
-  print("Imprint from template")
+  print("Imprint: select donor using the reserved template as a genetic reference")
   local template_proven=type(template)=="table" and template.caste=="drone" and template.scanned==true
     and template.inventory=="bee_storage" and positive_integer(template.slot) and template.slot==reserved_slot
     and positive_integer(template.size) and template.genome~=nil
