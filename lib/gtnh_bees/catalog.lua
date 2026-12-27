@@ -49,7 +49,15 @@ end
 local function mapped_condition(identity_value, mappings)
   if type(mappings)~="table" then return nil,"condition mappings are malformed" end
   local rule=rawget(mappings,identity_value)
-  if rule==nil then return {identity=identity_value,description=identity_value,satisfied=false,known=false} end
+  if rule==nil then
+    local text=util.lower(identity_value)
+    local needs_block=text:find("resource",1,true) or text:find("block",1,true)
+      or text:find("foundation",1,true) or text:find("ресурс",1,true) or text:find("блок",1,true)
+    if needs_block then
+      return {identity=identity_value,description=identity_value,satisfied=false,known=true,assumed_absent=true}
+    end
+    return {identity=identity_value,description=identity_value,satisfied=false,known=false}
+  end
   if type(rule)~="table" then return nil,"condition mapping for '"..identity_value.."' is malformed" end
   local policy=rawget(rule,"policy")
   if policy=="satisfied" then return {identity=identity_value,description=identity_value,satisfied=true,known=true} end
