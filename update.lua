@@ -1,4 +1,4 @@
-local internet = require("internet")
+local internet = require("component").internet
 local fs = require("filesystem")
 local computer = require("computer")
 
@@ -92,7 +92,7 @@ local function http_get(url, headers)
   if not request then return nil, "request failed: " .. tostring(request_err), nil end
 
   local function close()
-    if request and request.close then pcall(request.close, request) end
+    if request and request.close then pcall(request.close) end
   end
 
   local function fail(message, code)
@@ -103,7 +103,7 @@ local function http_get(url, headers)
   if type(request.finishConnect) == "function" then
     local started = computer.uptime()
     while true do
-      local ok, connected, connect_err = pcall(request.finishConnect, request)
+      local ok, connected, connect_err = pcall(request.finishConnect)
       if not ok then return fail("connect error: " .. tostring(connected)) end
       if connected == true then break end
       if connect_err then return fail("connect failed: " .. tostring(connect_err)) end
@@ -112,7 +112,7 @@ local function http_get(url, headers)
     end
   end
 
-  local ok_response, code, message = pcall(request.response, request)
+  local ok_response, code, message = pcall(request.response)
   if not ok_response then return fail("response error: " .. tostring(code)) end
   if type(code) ~= "number" then
     return fail("invalid HTTP response: " .. tostring(code) .. " " .. tostring(message))
@@ -124,7 +124,7 @@ local function http_get(url, headers)
   local chunks, total = {}, 0
   local idle_since = computer.uptime()
   while true do
-    local ok_read, chunk, read_err = pcall(request.read, request, 8192)
+    local ok_read, chunk, read_err = pcall(request.read, 8192)
     if not ok_read then return fail("read error: " .. tostring(chunk)) end
     if chunk == nil then
       if read_err then return fail("read failed: " .. tostring(read_err)) end
