@@ -807,7 +807,15 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   local target=princess_outputs[1]
   if target then result.retained_princess=util.copy(target) end
   local target_traits=target and target.scanned==true and target.active==uid and Inventory.selected_traits_equal(target,template)
-  local snapshot=adapter:snapshot_storage()
+  local snapshot=result.snapshot
+  if type(snapshot)~="table" then snapshot=adapter:snapshot_storage() end
+  if type(snapshot)~="table" then
+    result.complete=false
+    result.error="post-imprint storage snapshot is unavailable"
+    result.scanned=false
+    return result
+  end
+  result.snapshot=snapshot
   local matching_drone_count=0
   local remaining_template=false
   if type(snapshot)=="table" then
