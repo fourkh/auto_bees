@@ -224,7 +224,7 @@ function Adapter:redirect_climate_incompatible(evidence, decoded)
     return evidence, false, reason
   end
   print("[Climate] Moved " .. tostring(decoded.caste or "bee") .. " "
-    .. tostring(bee_species_name(bee_allele(decoded)) or decoded.active or "unknown")
+    .. tostring(bee_species_name(bee_alleles(decoded)[1]) or decoded.active or "unknown")
     .. " to overflow_storage (" .. tostring(reason) .. ")")
   return moved, true, reason
 end
