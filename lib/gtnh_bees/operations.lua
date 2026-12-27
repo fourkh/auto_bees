@@ -318,6 +318,7 @@ function Operations:complete(options)
 
   local last_reported_target
   for _=1,self.limits.progress do
+    collectgarbage("step",64)
     local snapshot,snapshot_err=reconcile_archives()
     if not snapshot then return nil,snapshot_err end
     queue_completed_imprints()
