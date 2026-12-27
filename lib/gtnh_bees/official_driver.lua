@@ -806,7 +806,7 @@ function M.imprint_generation(adapter,uid,template,limit,princess,donor)
   for _,bee in ipairs(result.outputs or {}) do if bee.caste=="princess" then princess_outputs[#princess_outputs+1]=bee end end
   local target=princess_outputs[1]
   if target then result.retained_princess=util.copy(target) end
-  local target_traits=target and target.scanned==true and target.active==uid and Inventory.selected_traits_equal(target,template)
+  local target_traits=target and target.inventory=="bee_storage" and target.scanned==true and target.active==uid and Inventory.selected_traits_equal(target,template)
   local snapshot=result.snapshot
   if type(snapshot)~="table" then snapshot=adapter:snapshot_storage() end
   if type(snapshot)~="table" then
