@@ -205,7 +205,7 @@ local function imprint_mutation_risks(catalog,princess,donor)
   return risks,blocked
 end
 
-function Operations:optional_imprint(uid)
+function Operations:optional_imprint(uid,target_explicit)
   local current
   -- Reuse the verified snapshot from the operation that selected this target.
   local snapshot=self.adapter._last_snapshot
@@ -229,6 +229,18 @@ function Operations:optional_imprint(uid)
       -- Inventory.find sorts by slot; use the first available princess as
       -- the single working lineage for this imprint run.
       current=princesses[1]
+      -- With no explicit species argument, preserve the legacy behavior:
+      -- infer the target from the princess's active species and confirm hybrids.
+      if not target_explicit and current.active~=current.inactive then
+        if type(self.confirm)~="function" then
+          return nil,"working princess is hybrid "..current.active.."/"..current.inactive
+            .."; no interactive confirmation is available",true
+        end
+        local prompt="Working princess is hybrid "..current.active.."/"..current.inactive
+          ..". Use its active species "..current.active.." as the imprint target? [y/N]"
+        local ok,answer=pcall(self.confirm,prompt)
+        if not ok or answer~=true then return nil,"hybrid princess was not approved; imprint not started",true end
+      end
       -- The selected UID is the breeding goal, not a requirement on the
       -- current princess. A non-target princess can recover the target through
       -- a target-bearing drone in the next generation.
@@ -666,7 +678,7 @@ function Operations:imprint(command)
   else local seen={} for _,bee in ipairs(snapshot.bees)do if bee.slot~=snapshot.reserved_slot and bee.caste=="princess" and not seen[bee.active]then seen[bee.active]=true;targets[#targets+1]=bee.active end end table.sort(targets) end
   local results,failures={},{}
   for _,uid in ipairs(targets)do
-    local value,err,safe_miss=self:optional_imprint(uid)
+    local value,err,safe_miss=self:optional_imprint(uid,command.species~=nil)
     if not value and safe_miss~=true then return nil,"imprint for "..uid.." became unsafe: "..tostring(err) end
     local item={uid=uid,ok=value~=nil,safe=true,error=err}
     results[#results+1]=item
