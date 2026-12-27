@@ -235,7 +235,7 @@ function Operations:optional_imprint(uid)
     end
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
     if not donor then return nil,"imprint donor selection failed: "..tostring(donor_score),true end
-    self.notify(string.format("[Imprint] Selected donor slot %d: target-species %.2f%%, joint species+seven-traits %.4f%%, weakest-independent-trait %.2f%%",
+    self.notify(string.format("[Imprint] Selected donor slot %d: target-species %.2f%%, joint species+six independent loci %.4f%%, weakest-independent-trait %.2f%%",
       donor.slot,donor_score.species*100,donor_score.joint*100,donor_score.minimum*100))
     local catalog,catalog_err=self:catalog()
     if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
