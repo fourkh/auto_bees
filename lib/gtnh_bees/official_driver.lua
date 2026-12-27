@@ -407,7 +407,8 @@ function M.scan_generation(adapter, bee, limit, options)
     or tostring(bee.caste or "bee")
   print("Scanning " .. scan_label .. " from " .. tostring(scan_source) .. " slot " .. tostring(bee.slot))
 
-  restore(adapter, "scanner")
+  local restored,restore_err=restore(adapter,"scanner")
+  if not restored then return nil,"scanner recovery failed: "..tostring(restore_err) end
   for _,slot in ipairs(unique_slots(role)) do
     local raw, err = adapter:raw_stack("scanner",slot)
     if err then return nil, err end
@@ -421,8 +422,12 @@ function M.scan_generation(adapter, bee, limit, options)
     return nil,"scanner source count changed before transfer (expected "..bee_size..", observed "..tostring(observed_source_count)..")"
   end
   local moved, move_err = adapter:transfer_verified(bee.inventory,bee.slot,"scanner",role.input_slot,bee_size)
-  if not moved then return nil, move_err end
-  if moved~=bee_size then return nil,"scanner accepted only "..tostring(moved).." of "..bee_size.." bees; recover scanner before retrying" end
+  if not moved or moved~=bee_size then
+    local safe,location=restore_scan_input(adapter,bee,options)
+    local reason=move_err or ("scanner accepted only "..tostring(moved).." of "..bee_size.." bees")
+    if not safe then return {operation="scanning",safe=false,complete=false,error=tostring(reason).."; recovery failed: "..tostring(location),location=location or "scanner"} end
+    return {operation="scanning",safe=true,complete=false,error=tostring(reason),identity={caste=bee.caste,active=bee.active,inactive=bee.inactive},location="bee_storage",scanned=false}
+  end
 
   for poll=1,limit do
     -- GTNH's scanner is a GregTech blockmachine. isMachineActive/progress are
