@@ -168,10 +168,14 @@ local function species_pair_key(a,b)
 end
 
 local function imprint_mutation_risks(catalog,princess,donor)
-  local wanted={
-    [species_pair_key(princess.active,donor.inactive)]=true,
-    [species_pair_key(donor.active,princess.inactive)]=true
-  }
+  -- Forestry inherits one species allele from each parent. Any of the
+  -- four active/inactive combinations can therefore form the mutation parents.
+  local wanted={}
+  for _,p in ipairs({princess.active,princess.inactive}) do
+    for _,d in ipairs({donor.active,donor.inactive}) do
+      wanted[species_pair_key(p,d)]=true
+    end
+  end
   local risks,blocked={},{}
   for _,route in ipairs(catalog.routes or{})do
     if wanted[species_pair_key(route.parents[1],route.parents[2])]
