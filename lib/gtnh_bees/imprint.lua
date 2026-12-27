@@ -118,7 +118,7 @@ function M.rank(snapshot,princess,template,target_uid,archive_minimum)
   end
   table.sort(ranked,function(a,b)return better(a,b)end)
   if not best then
-    if princess_is_pure then
+    if princess_is_pure_target then
       return nil,"no scanned ordinary drone is available for the pure target princess"
     end
     return nil,"no scanned ordinary drone carries target species allele "..target_uid.." for the hybrid princess"
