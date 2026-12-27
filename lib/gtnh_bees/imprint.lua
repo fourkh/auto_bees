@@ -53,23 +53,28 @@ local function better(a,b)
   return a.bee.slot<b.bee.slot
 end
 
-function M.rank(snapshot,princess,template,target_uid)
+function M.rank(snapshot,princess,template,target_uid,archive_minimum)
   if type(snapshot)~="table" or type(princess)~="table" or type(template)~="table" then
     return nil,"imprint ranking lacks a verified snapshot or parent genome"
   end
-  local princess_has_target=princess.active==target_uid or princess.inactive==target_uid
-  if not princess_has_target then
-    return nil,"working princess no longer carries target species allele "..target_uid
+  local princess_is_pure_target=princess.active==target_uid and princess.inactive==target_uid
+  local pure_target_count=0
+  for _,stored in ipairs(snapshot.bees or{})do
+    if stored.slot~=snapshot.reserved_slot and stored.caste=="drone"
+      and stored.active==target_uid and stored.inactive==target_uid then
+      pure_target_count=pure_target_count+(stored.size or 0)
+    end
   end
-  local princess_is_pure=princess.active==target_uid and princess.inactive==target_uid
   local best,ranked=nil,{}
   for _,bee in ipairs(snapshot.bees or{})do
     local carries_target=bee.active==target_uid or bee.inactive==target_uid
-    -- A hybrid princess must mate with a drone carrying the target species.
-    -- A pure target princess may use any drone, including a pure non-target
-    -- drone, while improving the six trait loci.
-    local species_compatible=princess_is_pure or carries_target
-    if species_compatible and bee.slot~=snapshot.reserved_slot and bee.caste=="drone" and bee.scanned==true
+    -- A pure target princess may use any donor. Otherwise the donor must
+    -- carry the target UID so the offspring can retain or recover that species.
+    -- Never consume the protected pure-target recovery archive.
+    local species_compatible=princess_is_pure_target or carries_target
+    local reserve_safe=not (bee.active==target_uid and bee.inactive==target_uid)
+      or pure_target_count>(archive_minimum or 0)
+    if species_compatible and reserve_safe and bee.slot~=snapshot.reserved_slot and bee.caste=="drone" and bee.scanned==true
       and bee.inventory=="bee_storage" and bee.size and bee.size>0 then
       local princess_target=transmission_probability(princess,"species",target_uid)
       local drone_target=transmission_probability(bee,"species",target_uid)
