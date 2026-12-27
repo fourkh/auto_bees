@@ -244,7 +244,7 @@ function Operations:optional_imprint(uid)
         return nil,"imprint needs at least "..tostring(self.archive_size).." pure "..uid.." drones for species recovery; found "..tostring(pure_count),true
       end
     end
-    local donor,donor_score=Imprint.rank(snapshot,current,template,uid)
+    local donor,donor_score=Imprint.rank(snapshot,current,template,uid,self.archive_size)
     if not donor then return nil,"imprint donor selection failed: "..tostring(donor_score),true end
     self.notify(string.format("[Imprint] Selected donor slot %d: target-species %.2f%%, joint species+six independent loci %.4f%%, weakest-independent-trait %.2f%%",
       donor.slot,donor_score.species*100,donor_score.joint*100,donor_score.minimum*100))
