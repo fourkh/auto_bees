@@ -21,6 +21,7 @@ local AUTOFILL_DST = "/etc/autofill_config.lua"
 
 local FILES = {
   ["bin/bees"] = BEES_BIN,
+  ["bin/update_bot"] = "/usr/bin/update_bot",
   ["autofill_config.lua"] = AUTOFILL_DST,
 
   ["lib/gtnh_bees/application.lua"]    = LIB_DIR .. "/application.lua",
