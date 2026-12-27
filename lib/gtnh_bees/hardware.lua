@@ -798,7 +798,7 @@ function Adapter:prepare_storage()
   -- Scanning no longer triggers a complete 243-slot rescan after every bee.
   local pending = {}
   local initial_bee_count = 0
-  local reserved_template,reserved_template_count
+  local reserved_template,reserved_template_count=nil,0
   for slot=1,size do
     local raw,err=self:raw_stack("bee_storage",slot)
     if err then return nil,err end
@@ -866,10 +866,8 @@ function Adapter:prepare_storage()
   if final_bee_count~=initial_bee_count then
     return nil,"storage scan batch changed physical bee count from "..initial_bee_count.." to "..final_bee_count
   end
-  if reserved_template and reserved_template_count then
-    local separated,separate_err=self:separate_template_excess(reserved_template_count,reserved_template,final_snapshot)
-    if not separated then return nil,"reserved template protection failed: "..tostring(separate_err) end
-  end
+  local separated,separate_err=self:separate_template_excess(reserved_template_count,reserved_template,final_snapshot)
+  if not separated then return nil,"reserved template protection failed: "..tostring(separate_err) end
   self._last_snapshot=final_snapshot
   return true,nil,final_snapshot
 end
