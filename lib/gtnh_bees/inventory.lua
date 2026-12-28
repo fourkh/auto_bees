@@ -1,5 +1,6 @@
 local identity = require("gtnh_bees.identity")
 local util = require("gtnh_bees.util")
+local Traits = require("gtnh_bees.traits")
 local Inventory = {}
 
 local valid_castes = {princess=true, drone=true, queen=true}
@@ -28,28 +29,24 @@ function Inventory.bee(raw, location)
   }
 end
 
-local selected_trait_fields={"lifespan","speed","temperatureTolerance","diurnal","nocturnal","tolerantFlyer","caveDwelling"}
-
 function Inventory.selected_traits_equal(a,b)
   if type(a)~="table" or type(b)~="table" or type(a.genome)~="table" or type(b.genome)~="table" then return false end
   for _,allele_name in ipairs({"active","inactive"}) do
     local left,right=a.genome[allele_name],b.genome[allele_name]
     if type(left)~="table" or type(right)~="table" then return false end
-    for _,field in ipairs(selected_trait_fields) do
+    for _,field in ipairs(Traits.fields) do
       if left[field]==nil or right[field]==nil or not util.deep_equal(left[field],right[field]) then return false end
     end
   end
   return true
 end
 
-local imprint_trait_fields={"lifespan","speed","temperatureTolerance","nocturnal","tolerantFlyer","caveDwelling"}
-
 function Inventory.imprint_traits_equal(a,b)
   if type(a)~="table" or type(b)~="table" or type(a.genome)~="table" or type(b.genome)~="table" then return false end
   for _,allele_name in ipairs({"active","inactive"}) do
     local left,right=a.genome[allele_name],b.genome[allele_name]
     if type(left)~="table" or type(right)~="table" then return false end
-    for _,field in ipairs(imprint_trait_fields) do
+    for _,field in ipairs(Traits.fields) do
       if left[field]==nil or right[field]==nil or not util.deep_equal(left[field],right[field]) then return false end
     end
   end
