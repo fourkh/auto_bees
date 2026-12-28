@@ -260,6 +260,8 @@ function Catalog:resolve(text)
   if type(text) ~= "string" or util.trim(text) == "" then return nil, "species is required" end
   text = util.trim(text)
   if self.species[text] then return text end
+  local canonical = identity.uid(text)
+  if canonical and self.species[canonical] then return canonical end
   local matches = self.labels[util.lower(text)]
   if matches and #matches == 1 then return matches[1] end
   if matches then return nil, "label '" .. text .. "' is ambiguous; use one of: " .. table.concat(matches, ", ") end
