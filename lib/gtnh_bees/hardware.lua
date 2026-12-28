@@ -879,8 +879,9 @@ function Adapter:prepare_storage()
   local princess_count,queen_count=0,0
   for _,bee in ipairs(final_snapshot.bees or {}) do
     local count=bee.size or 1
-    if bee.caste=="princess" then princess_count=princess_count+count
-    elseif bee.caste=="queen" then queen_count=queen_count+count end
+    local caste=bee.caste or (bee.observed_bee and bee.observed_bee.caste)
+    if caste=="princess" then princess_count=princess_count+count
+    elseif caste=="queen" then queen_count=queen_count+count end
   end
   if princess_count+queen_count==0 then
     print("[Scanner] No princesses or queens found in bee_storage.")
