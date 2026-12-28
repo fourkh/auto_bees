@@ -96,11 +96,15 @@ function M.list_species(_, role, adapter)
   local list, list_err = values(raw)
   if not list then error("official species enumeration failed: " .. list_err) end
 
-  -- Индексируем все существующие виды из listAllSpecies
+  -- Index existing names and canonical UIDs, including historical hive aliases.
   local seen_lower = {}
   for _, item in ipairs(list) do
     if type(item) == "table" then
-      if type(item.uid) == "string" then seen_lower[util.lower(item.uid)] = true end
+      if type(item.uid) == "string" then
+        local canonical = identity.uid(item.uid) or item.uid
+        seen_lower[util.lower(item.uid)] = true
+        seen_lower[util.lower(canonical)] = true
+      end
       if type(item.name) == "string" then seen_lower[util.lower(item.name)] = true end
     end
   end
@@ -114,10 +118,11 @@ function M.list_species(_, role, adapter)
         for _, field in ipairs({"allele1", "allele2", "result"}) do
           local ref = m[field]
           if type(ref) == "string" and not seen_lower[util.lower(ref)] then
-            local synthetic_uid = "hive.species." .. ref
+            local canonical_uid = "forestry.species" .. ref
             seen_lower[util.lower(ref)] = true
-            seen_lower[util.lower(synthetic_uid)] = true
-            list[#list + 1] = { uid = synthetic_uid, name = ref }
+            seen_lower[util.lower(canonical_uid)] = true
+            seen_lower[util.lower("hive.species." .. ref)] = true
+            list[#list + 1] = { uid = canonical_uid, name = ref }
           end
         end
       end
@@ -145,17 +150,19 @@ function M.list_mutations(_, role, adapter)
   local exact_uids, lookup = {}, {}
   local function index(reference, uid)
     if type(reference)~="string" then return end
+    local canonical = identity.uid(uid) or uid
     local key=util.lower(reference)
     lookup[key]=lookup[key] or {}
-    lookup[key][uid]=true
+    lookup[key][canonical]=true
   end
   for _,item in ipairs(species) do
     local uid = type(item)=="table" and item.uid
     local name = type(item)=="table" and item.name
     if type(uid)=="string" then
-      exact_uids[uid]=true
-      index(uid,uid)
-      index(name,uid)
+      local canonical = identity.uid(uid) or uid
+      exact_uids[canonical]=true
+      index(uid,canonical)
+      index(name,canonical)
     end
   end
 
@@ -165,10 +172,11 @@ function M.list_mutations(_, role, adapter)
       for _, field in ipairs({"allele1", "allele2", "result"}) do
         local ref = item[field]
         if type(ref) == "string" and not lookup[util.lower(ref)] then
-          local synthetic_uid = "hive.species." .. ref
-          exact_uids[synthetic_uid] = true
-          index(synthetic_uid, synthetic_uid)
-          index(ref, synthetic_uid)
+          local canonical_uid = "forestry.species" .. ref
+          exact_uids[canonical_uid] = true
+          index(canonical_uid, canonical_uid)
+          index("hive.species." .. ref, canonical_uid)
+          index(ref, canonical_uid)
         end
       end
     end
