@@ -1,14 +1,12 @@
 local util = require("gtnh_bees.util")
+local Traits = require("gtnh_bees.traits")
 
 local M = {}
 
 -- Forestry has no independent DIURNAL chromosome: day/night preference belongs
 -- to the species allele. The species-pair probability therefore covers diurnal;
--- these are the six independent selected trait chromosomes.
-local traits = {
-  "lifespan", "speed", "temperatureTolerance",
-  "nocturnal", "tolerantFlyer", "caveDwelling"
-}
+-- these are the seven independent selected trait chromosomes.
+local traits = Traits.fields
 
 local function allele(bee, side, field)
   local genome=type(bee)=="table" and bee.genome or nil
