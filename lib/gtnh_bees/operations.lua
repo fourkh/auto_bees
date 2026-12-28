@@ -306,7 +306,7 @@ function Operations:optional_imprint(uid,target_explicit)
     if donor_score.donor_alleles_total<=0 and donor_score.donor_species<=0 then
       return nil,"imprint stopped: no eligible drone can contribute either a target-species allele or any of the seven template trait alleles",true
     end
-    self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected template alleles offspring %.2f/12 (donor %.2f/6); weakest locus %.2f/2; exact seven-locus probability %.4f%%",
+    self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected template alleles offspring %.2f/14 (donor %.2f/7); weakest locus %.2f/2; exact seven-locus probability %.4f%%",
       donor.slot,uid,donor_score.species*100,donor_score.alleles_total,
       donor_score.donor_alleles_total,donor_score.minimum_alleles,donor_score.joint*100))
     self.safety_state="unknown"
