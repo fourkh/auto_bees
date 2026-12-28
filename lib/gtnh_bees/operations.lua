@@ -250,8 +250,8 @@ function Operations:optional_imprint(uid,target_explicit)
       -- a target-bearing drone in the next generation.
       local pure_count,pure_err=Inventory.pure_drone_count(snapshot,uid)
       if not pure_count then return nil,"cannot verify pure target-species recovery stock: "..tostring(pure_err),false end
-      if pure_count<self.archive_size then
-        local prompt="Only "..tostring(pure_count).." pure "..uid.." drones are available; configured archive threshold is "
+      if pure_count<=self.archive_size then
+        local prompt="Only "..tostring(pure_count).." pure "..uid.." drones are available; this is at or below the configured archive threshold of "
           ..tostring(self.archive_size)..". Continue imprinting anyway? [y/N]"
         if type(self.confirm)~="function" then
           return nil,"pure target-species drone stock is below "..tostring(self.archive_size)
