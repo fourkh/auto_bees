@@ -867,7 +867,6 @@ function Adapter:prepare_storage()
       end
     end
   end
-  if #pending==0 then return true end
   local final_snapshot,final_err=self:snapshot_storage()
   if not final_snapshot then return nil,"post-scan storage verification failed: "..tostring(final_err) end
   local final_bee_count=0
@@ -877,6 +876,19 @@ function Adapter:prepare_storage()
   if final_bee_count~=initial_bee_count then
     return nil,"storage scan batch changed physical bee count from "..initial_bee_count.." to "..final_bee_count
   end
+  local princess_count,queen_count=0,0
+  for _,bee in ipairs(final_snapshot.bees or {}) do
+    local count=bee.size or 1
+    if bee.caste=="princess" then princess_count=princess_count+count
+    elseif bee.caste=="queen" then queen_count=queen_count+count end
+  end
+  if princess_count+queen_count==0 then
+    print("[Scanner] No princesses or queens found in bee_storage.")
+  else
+    print("[Scanner] Found "..princess_count.." princess(es) and "..queen_count.." queen(s) in bee_storage.")
+  end
+  self._last_snapshot=final_snapshot
+  if #pending==0 then return true,nil,final_snapshot end
   local separated,separate_err=self:separate_template_excess(reserved_template_count,reserved_template,final_snapshot)
   if not separated then return nil,"reserved template protection failed: "..tostring(separate_err) end
   self._last_snapshot=final_snapshot
