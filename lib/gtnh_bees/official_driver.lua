@@ -124,10 +124,10 @@ function M.list_species(_, role, adapter)
           if type(ref) == "string" then
             local canonical_uid = "forestry.species" .. ref
             if not seen_lower[util.lower(ref)] and not seen_lower[util.lower(canonical_uid)] then
-            seen_lower[util.lower(ref)] = true
-            seen_lower[util.lower(canonical_uid)] = true
-            seen_lower[util.lower("hive.species." .. ref)] = true
-            list[#list + 1] = { uid = canonical_uid, name = ref }
+              seen_lower[util.lower(ref)] = true
+              seen_lower[util.lower(canonical_uid)] = true
+              seen_lower[util.lower("hive.species." .. ref)] = true
+              list[#list + 1] = { uid = canonical_uid, name = ref }
             end
           end
         end
