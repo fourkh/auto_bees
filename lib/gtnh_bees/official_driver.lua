@@ -104,6 +104,10 @@ function M.list_species(_, role, adapter)
         local canonical = identity.uid(item.uid) or item.uid
         seen_lower[util.lower(item.uid)] = true
         seen_lower[util.lower(canonical)] = true
+        if type(item.name) ~= "string" or item.name == "" then
+          local base_name = canonical:match("^forestry%.species(.+)$")
+          if base_name then item.name = base_name end
+        end
       end
       if type(item.name) == "string" then seen_lower[util.lower(item.name)] = true end
     end
@@ -117,12 +121,14 @@ function M.list_species(_, role, adapter)
       if type(m) == "table" then
         for _, field in ipairs({"allele1", "allele2", "result"}) do
           local ref = m[field]
-          if type(ref) == "string" and not seen_lower[util.lower(ref)] then
+          if type(ref) == "string" then
             local canonical_uid = "forestry.species" .. ref
+            if not seen_lower[util.lower(ref)] and not seen_lower[util.lower(canonical_uid)] then
             seen_lower[util.lower(ref)] = true
             seen_lower[util.lower(canonical_uid)] = true
             seen_lower[util.lower("hive.species." .. ref)] = true
             list[#list + 1] = { uid = canonical_uid, name = ref }
+            end
           end
         end
       end
