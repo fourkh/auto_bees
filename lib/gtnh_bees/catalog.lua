@@ -136,10 +136,20 @@ function Catalog:add_species(raw)
   end
   local record = {uid=uid, label=label, raw=raw}
   self.species[uid] = record
-  local key = util.lower(label)
-  self.labels[key] = self.labels[key] or {}
-  self.labels[key][#self.labels[key] + 1] = uid
-  table.sort(self.labels[key])
+  local function add_label(value)
+    local key = util.lower(value)
+    self.labels[key] = self.labels[key] or {}
+    for _, existing_uid in ipairs(self.labels[key]) do
+      if existing_uid == uid then return end
+    end
+    self.labels[key][#self.labels[key] + 1] = uid
+    table.sort(self.labels[key])
+  end
+  add_label(label)
+  -- Keep the short Forestry base-species name resolvable even if the API's
+  -- display label differs or is missing.
+  local base_name = uid:match("^forestry%.species(.+)$")
+  if base_name then add_label(base_name) end
   return record
 end
 
