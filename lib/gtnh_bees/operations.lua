@@ -167,12 +167,13 @@ local function species_pair_key(a,b)
   return a.."\0"..b
 end
 
-local function imprint_mutation_risks(catalog,princess,donor)
-  -- Forestry mutation checks use the two crossed primary/secondary
-  -- species pairs, not all four allele combinations.
+local function imprint_mutation_risks(catalog,target_uid,template)
+  -- Check the target species against both template species alleles once,
+  -- before imprinting starts. Forestry uses the two crossed primary/secondary
+  -- pairs, not all four allele combinations.
   local wanted={
-    [species_pair_key(princess.active,donor.inactive)]=true,
-    [species_pair_key(donor.active,princess.inactive)]=true
+    [species_pair_key(target_uid,template.inactive)]=true,
+    [species_pair_key(template.active,target_uid)]=true
   }
   local risks,blocked={},{}
   for _,route in ipairs(catalog.routes or{})do
@@ -208,6 +209,7 @@ end
 function Operations:optional_imprint(uid,target_explicit)
   local current
   local approved_low_stock=false
+  local mutation_preflight_done=false
   -- Reuse the verified snapshot from the operation that selected this target.
   local snapshot=self.adapter._last_snapshot
   for generation=1,self.limits.imprint do
@@ -266,43 +268,47 @@ function Operations:optional_imprint(uid,target_explicit)
         reserve_minimum=1
       end
     end
+    if not mutation_preflight_done then
+      local catalog,catalog_err=self:catalog()
+      if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
+      local mutation_risks,blocked_mutations=imprint_mutation_risks(catalog,uid,template)
+      for _,blocked in ipairs(blocked_mutations)do
+        self.notify("[Imprint] Mutation "..catalog:label(blocked.uid).." is unavailable: "..table.concat(blocked.reasons,", "))
+      end
+      self.notify("[Imprint] Mutation preflight: target="..uid.."; template="..tostring(template.active).."/"..tostring(template.inactive))
+      if #mutation_risks==0 then
+        self.notify("[Imprint] Mutation risk: NONE — no applicable mutation has satisfied or unknown conditions.")
+      else
+        local labels={}
+        for _,risk in ipairs(mutation_risks)do
+          labels[#labels+1]=catalog:label(risk.uid)
+            ..(risk.chance and (" (base "..tostring(risk.chance).."%)") or "")
+            ..(risk.unknown and " (conditions not fully verified)" or "")
+        end
+        self.notify("[Imprint] Mutation risk: POSSIBLE — "..table.concat(labels,", ")
+          ..". Install a Mutation Rate x0 Frame or Alveary Stabilizer.")
+        if type(self.confirm)~="function" then
+          return nil,"possible species mutations were found, but no interactive confirmation is available",true
+        end
+        local ok,answer=pcall(self.confirm,
+          "Possible species mutation(s): "..table.concat(labels,", ")
+          ..". Install a Mutation Rate x0 Frame or Alveary Stabilizer, then continue? [y/N]")
+        if not ok or answer~=true then
+          return nil,"imprint cancelled at the initial mutation warning",true
+        end
+      end
+      mutation_preflight_done=true
+    end
     self.notify(string.format("[Imprint] Generation %d/%d; princess before: %s/%s",
       generation,self.limits.imprint,tostring(current.active),tostring(current.inactive)))
     local donor,donor_score=Imprint.rank(snapshot,current,template,uid,reserve_minimum or self.archive_size)
     if not donor then return nil,"imprint donor selection failed after "..(generation-1).." generation(s): "..tostring(donor_score),true end
     if donor_score.donor_alleles_total<=0 and donor_score.donor_species<=0 then
-      return nil,"imprint stopped: no eligible drone can contribute either a target-species allele or any of the six template trait alleles",true
+      return nil,"imprint stopped: no eligible drone can contribute either a target-species allele or any of the seven template trait alleles",true
     end
-    self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected template alleles offspring %.2f/12 (donor %.2f/6); weakest locus %.2f/2; exact six-locus probability %.4f%%",
+    self.notify(string.format("[Imprint] Donor slot %d: pure %s offspring %.2f%%; expected template alleles offspring %.2f/12 (donor %.2f/6); weakest locus %.2f/2; exact seven-locus probability %.4f%%",
       donor.slot,uid,donor_score.species*100,donor_score.alleles_total,
       donor_score.donor_alleles_total,donor_score.minimum_alleles,donor_score.joint*100))
-    local catalog,catalog_err=self:catalog()
-    if not catalog then return nil,"imprint mutation preflight failed: "..tostring(catalog_err),false end
-    local mutation_risks,blocked_mutations=imprint_mutation_risks(catalog,current,donor)
-    for _,blocked in ipairs(blocked_mutations)do
-      self.notify("[Imprint] Mutation "..catalog:label(blocked.uid).." is unavailable: "..table.concat(blocked.reasons,", "))
-    end
-    if #mutation_risks==0 then
-      self.notify("[Imprint] Mutation preflight: no mutation with satisfied/unknown conditions for the selected parent pair")
-    end
-    if #mutation_risks>0 and not self.mutation_protection_confirmed then
-      local labels={}
-      for _,risk in ipairs(mutation_risks)do
-        labels[#labels+1]=catalog:label(risk.uid)
-          ..(risk.chance and (" (base "..tostring(risk.chance).."%)") or "")
-          ..(risk.unknown and " (conditions not fully verified)" or "")
-      end
-      self.notify("[Imprint] Potential species mutations for this parent pair: "..table.concat(labels,", "))
-      if type(self.confirm)~="function" then
-        return nil,"possible species mutations were found, but no interactive confirmation is available; install Mutation Rate x0 frame or Alveary Stabilizer and rerun",true
-      end
-      local ok,answer=pcall(self.confirm,
-        "Possible species mutation(s): "..table.concat(labels,", ")..". Is a Mutation Rate x0 frame OR an Alveary Stabilizer installed in the alveary? [y/N]")
-      if not ok or answer~=true then
-        return nil,"imprint not started: mutation protection was not confirmed",true
-      end
-      self.mutation_protection_confirmed=true
-    end
     self.safety_state="unknown"
     local value,err=self.adapter:imprint_one(uid,template,current,donor)
     if not value then return nil,"imprint for "..uid.." returned no safety attestation: "..tostring(err),false end
@@ -325,7 +331,7 @@ function Operations:optional_imprint(uid,target_explicit)
       return nil,"reserved template identity changed; imprint stopped",false
     end
     local evidence=safe.imprint_evidence or {}
-    self.notify(string.format("[Imprint] Generation %d/%d result: princess=%s/%s; pure_target=%s; six_traits_match=%s; matching_pure_drones=%s; complete=%s",
+    self.notify(string.format("[Imprint] Generation %d/%d result: princess=%s/%s; pure_target=%s; seven_traits_match=%s; matching_pure_drones=%s; complete=%s",
       generation,self.limits.imprint,tostring(evidence.princess_active or "unknown"),
       tostring(evidence.princess_inactive or "unknown"),tostring(evidence.pure_target_species==true),
       tostring(evidence.selected_traits_match==true),tostring(evidence.matching_pure_drones or 0),
