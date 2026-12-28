@@ -42,6 +42,7 @@ local FILES = {
   ["lib/gtnh_bees/planner.lua"]        = LIB_DIR .. "/planner.lua",
   ["lib/gtnh_bees/robot_main.lua"]     = LIB_DIR .. "/robot_main.lua",
   ["lib/gtnh_bees/robot_service.lua"]  = LIB_DIR .. "/robot_service.lua",
+  ["lib/gtnh_bees/traits.lua"]        = LIB_DIR .. "/traits.lua",
   ["lib/gtnh_bees/transaction.lua"]    = LIB_DIR .. "/transaction.lua",
   ["lib/gtnh_bees/util.lua"]           = LIB_DIR .. "/util.lua",
 }
