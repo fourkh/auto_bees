@@ -254,12 +254,12 @@ function Operations:optional_imprint(uid,target_explicit)
         local prompt="Only "..tostring(pure_count).." pure "..uid.." drones are available; this is at or below the configured archive threshold of "
           ..tostring(self.archive_size)..". Continue imprinting anyway? [y/N]"
         if type(self.confirm)~="function" then
-          return nil,"pure target-species drone stock is below "..tostring(self.archive_size)
+          return nil,"pure target-species drone stock is at or below "..tostring(self.archive_size)
             .." and no interactive confirmation is available",true
         end
         local ok,answer=pcall(self.confirm,prompt)
         if not ok or answer~=true then
-          return nil,"imprint cancelled: pure target-species drone stock is below the configured threshold",true
+          return nil,"imprint cancelled: pure target-species drone stock is at or below the configured threshold",true
         end
         -- After explicit approval, relax the archive reserve to one drone:
         -- keep a recovery path for later generations without enforcing the
